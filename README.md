@@ -2,9 +2,7 @@
 
 A small Three.js driving demo with on-screen controls.
 
-Textures / HDRI: [Poly Haven](https://polyhaven.com) (CC0) — `laminate_floor`, `painted_plaster_wall`, `art_studio` (2K HDR), `wool_boucle` (rug pile detail).
-
-Rendering uses a half-float HDR path: RGBE environment → PMREM IBL, HDR render target, subtle bloom, ACES tone map in post.
+Textures / HDRI: [Poly Haven](https://polyhaven.com) (CC0) — `laminate_floor`, `painted_plaster_wall`, `art_studio`, `wool_boucle` (rug pile detail).
 
 ## Controls
 
