@@ -1227,6 +1227,10 @@ type PtzUnit = {
   rig: THREE.Group;
   freeLookTarget: THREE.Vector3;
   freeFov: number;
+  /** Yaw around world Y (0 = look toward +Z) */
+  freeYaw: number;
+  /** Pitch elevation: 0 = horizontal, + = look up, - = look down */
+  freePitch: number;
 };
 
 function createCeilingPanTiltCamera(mount: THREE.Vector3): THREE.Group {
@@ -1296,12 +1300,16 @@ function createCeilingPanTiltCamera(mount: THREE.Vector3): THREE.Group {
 function makePtz(name: string, mount: THREE.Vector3): PtzUnit {
   const rig = createCeilingPanTiltCamera(mount);
   scene.add(rig);
+  const target = new THREE.Vector3(0, ROBOT_HEIGHT * 0.55, ROOM_CENTER_Z);
+  const dir = target.clone().sub(mount).normalize();
   return {
     name,
     mount,
     rig,
-    freeLookTarget: new THREE.Vector3(0, ROBOT_HEIGHT * 0.55, ROOM_CENTER_Z),
+    freeLookTarget: target,
     freeFov: CEILING_CAM_FOV_WIDE,
+    freeYaw: Math.atan2(dir.x, dir.z),
+    freePitch: Math.atan2(dir.y, Math.hypot(dir.x, dir.z)),
   };
 }
 
@@ -1320,7 +1328,13 @@ const ptzPadHeld: Record<PtzPadAction, Set<number>> = {
   zoomout: new Set(),
 };
 
-const PTZ_PAN_SPEED = 2.8;
+/** Yaw / pitch rates (rad/s) — pad left-right / up-down */
+const PTZ_YAW_SPEED = THREE.MathUtils.degToRad(70);
+const PTZ_PITCH_SPEED = THREE.MathUtils.degToRad(55);
+/** Allow looking up past horizontal toward the rafters */
+const PTZ_PITCH_MIN = THREE.MathUtils.degToRad(-88);
+const PTZ_PITCH_MAX = THREE.MathUtils.degToRad(60);
+const PTZ_AIM_DISTANCE = 24;
 /** Zoom factor units per second (optical ×) */
 const PTZ_ZOOM_SPEED = 10;
 
@@ -1356,9 +1370,6 @@ const cameraWorldPos = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
 const ceilingLookTarget = new THREE.Vector3();
 const ceilingLookDir = new THREE.Vector3();
-const ptzPanRight = new THREE.Vector3();
-const ptzPanForward = new THREE.Vector3();
-const ptzWorldUp = new THREE.Vector3(0, 1, 0);
 
 type DriveAction = keyof typeof input;
 
@@ -1638,44 +1649,47 @@ function activePtz(): PtzUnit {
   return ptzCams[activePtzIndex];
 }
 
+function syncFreeLookTargetFromAngles(ptz: PtzUnit) {
+  const cp = Math.cos(ptz.freePitch);
+  const sp = Math.sin(ptz.freePitch);
+  const sy = Math.sin(ptz.freeYaw);
+  const cy = Math.cos(ptz.freeYaw);
+  // Pitch 0 = horizontal, +pitch looks up toward rafters/ceiling
+  ceilingLookDir.set(sy * cp, sp, cy * cp);
+  ptz.freeLookTarget.copy(ptz.mount).addScaledVector(ceilingLookDir, PTZ_AIM_DISTANCE);
+}
+
+function initFreeAimFromPoint(ptz: PtzUnit, target: THREE.Vector3) {
+  ceilingLookDir.subVectors(target, ptz.mount).normalize();
+  ptz.freeYaw = Math.atan2(ceilingLookDir.x, ceilingLookDir.z);
+  ptz.freePitch = Math.atan2(
+    ceilingLookDir.y,
+    Math.hypot(ceilingLookDir.x, ceilingLookDir.z),
+  );
+  ptz.freePitch = THREE.MathUtils.clamp(ptz.freePitch, PTZ_PITCH_MIN, PTZ_PITCH_MAX);
+  syncFreeLookTargetFromAngles(ptz);
+}
+
 function updateFreePtz(delta: number) {
   const ptz = activePtz();
 
-  // Build pan axes from the current view (screen-relative on the floor plane)
-  ceilingLookDir.subVectors(ptz.freeLookTarget, ptz.mount).normalize();
-  ptzPanRight.crossVectors(ceilingLookDir, ptzWorldUp);
-  if (ptzPanRight.lengthSq() < 1e-8) {
-    // Looking nearly straight down — fall back to camera's world X flattened
-    ptzPanRight.set(1, 0, 0).applyQuaternion(ceilingCamera.quaternion);
-    ptzPanRight.y = 0;
-  }
-  ptzPanRight.normalize();
-  // Screen-up on the ground: into the scene along the view
-  ptzPanForward.crossVectors(ptzWorldUp, ptzPanRight).normalize();
+  let yawInput = 0;
+  let pitchInput = 0;
+  if (ptzPadHeld.left.size) yawInput += 1;
+  if (ptzPadHeld.right.size) yawInput -= 1;
+  if (ptzPadHeld.up.size) pitchInput += 1;
+  if (ptzPadHeld.down.size) pitchInput -= 1;
 
-  let sx = 0; // screen right
-  let sy = 0; // screen up
-  if (ptzPadHeld.left.size) sx -= 1;
-  if (ptzPadHeld.right.size) sx += 1;
-  if (ptzPadHeld.up.size) sy += 1;
-  if (ptzPadHeld.down.size) sy -= 1;
-  if (sx !== 0 || sy !== 0) {
-    const len = Math.hypot(sx, sy) || 1;
-    const step = (PTZ_PAN_SPEED * delta) / len;
-    ptz.freeLookTarget.addScaledVector(ptzPanRight, sx * step);
-    ptz.freeLookTarget.addScaledVector(ptzPanForward, sy * step);
-    ptz.freeLookTarget.y = ROBOT_HEIGHT * 0.55;
-    ptz.freeLookTarget.x = THREE.MathUtils.clamp(
-      ptz.freeLookTarget.x,
-      -HALF_W + 0.4,
-      HALF_W - 0.4,
+  if (yawInput !== 0 || pitchInput !== 0) {
+    ptz.freeYaw += yawInput * PTZ_YAW_SPEED * delta;
+    ptz.freePitch = THREE.MathUtils.clamp(
+      ptz.freePitch + pitchInput * PTZ_PITCH_SPEED * delta,
+      PTZ_PITCH_MIN,
+      PTZ_PITCH_MAX,
     );
-    ptz.freeLookTarget.z = THREE.MathUtils.clamp(
-      ptz.freeLookTarget.z,
-      Z_MIN + 0.4,
-      Z_MAX - 0.4,
-    );
+    syncFreeLookTargetFromAngles(ptz);
   }
+
   if (ptzPadHeld.zoomin.size || ptzPadHeld.zoomout.size) {
     let zoom = fovToZoom(ptz.freeFov);
     if (ptzPadHeld.zoomin.size) zoom += PTZ_ZOOM_SPEED * delta;
@@ -1791,7 +1805,10 @@ freeCamToggle.addEventListener("pointerdown", (event) => {
   ceilingFollow = !ceilingFollow;
   if (!ceilingFollow) {
     const ptz = activePtz();
-    ptz.freeLookTarget.set(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z);
+    initFreeAimFromPoint(
+      ptz,
+      new THREE.Vector3(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z),
+    );
     ptz.freeFov = ceilingCamera.fov;
   }
   refreshCeilingHud();
@@ -1969,7 +1986,10 @@ window.addEventListener("keydown", (event) => {
     ceilingFollow = !ceilingFollow;
     if (!ceilingFollow) {
       const ptz = activePtz();
-      ptz.freeLookTarget.set(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z);
+      initFreeAimFromPoint(
+        ptz,
+        new THREE.Vector3(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z),
+      );
       ptz.freeFov = ceilingCamera.fov;
     }
     refreshCeilingHud();
