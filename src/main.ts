@@ -1,8 +1,8 @@
 import "./style.css";
 import * as THREE from "three";
-import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import { createAreaRugNearStairs } from "./areaRug";
+import { createHdrComposer, loadHdrEnvironment } from "./hdrPipeline";
 import {
   createBlackMatteMaterial,
   createPaintedWallMaterial,
@@ -102,13 +102,17 @@ renderer.setPixelRatio(1);
 renderer.setSize(VIEW_WIDTH, VIEW_HEIGHT, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Linear working color; OutputPass applies ACES + sRGB for display
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.domElement.classList.add("viewport");
 app.appendChild(renderer.domElement);
 
 RectAreaLightUniformsLib.init();
+
+// HDR post stack (half-float RT + bloom + ACES via OutputPass)
+const hdr = createHdrComposer(renderer, scene, camera, VIEW_WIDTH, VIEW_HEIGHT);
 
 function layoutViewport() {
   const winW = window.innerWidth;
@@ -139,14 +143,12 @@ const LIGHT_COLS = 3;
 const LIGHT_ROWS = 6;
 
 async function loadEnvironment() {
-  const loader = new RGBELoader();
-  const hdr = await loader.loadAsync("/hdri/art_studio_1k.hdr");
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const envMap = pmrem.fromEquirectangular(hdr).texture;
-  scene.environment = envMap;
-  scene.environmentIntensity = 0.28;
-  hdr.dispose();
-  pmrem.dispose();
+  await loadHdrEnvironment(
+    renderer,
+    scene,
+    "/hdri/art_studio_2k.hdr",
+    0.55,
+  );
 }
 
 function createCeilingDiscLights(parent: THREE.Group) {
@@ -1093,7 +1095,7 @@ function animate() {
   const delta = Math.min(clock.getDelta(), 0.05);
   updateCar(delta);
   updateCamera();
-  renderer.render(scene, camera);
+  hdr.render();
   requestAnimationFrame(animate);
 }
 
