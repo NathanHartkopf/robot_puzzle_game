@@ -5,11 +5,17 @@ import { createWarmLvpFloorMaterial } from "./woodFloor";
 const FT = 0.3048;
 const IN = FT / 12;
 const ROOM_WIDTH = 12 * FT;
-const ROOM_LENGTH = 24 * FT;
+/** Original lighted bay length; opposite short wall pushed out by 7'. */
+const ROOM_LENGTH_MAIN = 24 * FT;
+const ROOM_EXTENSION = 7 * FT;
+const ROOM_LENGTH = ROOM_LENGTH_MAIN + ROOM_EXTENSION;
 const ROOM_HEIGHT = 7 * FT;
 const WALL_THICKNESS = 0.15;
 const HALF_W = ROOM_WIDTH / 2;
-const HALF_L = ROOM_LENGTH / 2;
+/** Door-end stays fixed; +Z short wall moves out by ROOM_EXTENSION. */
+const Z_MIN = -ROOM_LENGTH_MAIN / 2;
+const Z_MAX = ROOM_LENGTH_MAIN / 2 + ROOM_EXTENSION;
+const ROOM_CENTER_Z = (Z_MIN + Z_MAX) / 2;
 
 const ROBOT_LENGTH = 4 * IN;
 const ROBOT_WIDTH = 3 * IN;
@@ -24,15 +30,15 @@ const CEILING_TOP = ROOM_HEIGHT + RAFTER_DEPTH;
 const DOOR_HEIGHT = 6 * FT + 9 * IN;
 const DOOR_DEPTH = 4 * FT;
 const DOOR_WIDTH = 3 * FT;
-const DOOR_Z0 = -HALF_L;
-const DOOR_Z1 = -HALF_L + DOOR_WIDTH;
+const DOOR_Z0 = Z_MIN;
+const DOOR_Z1 = Z_MIN + DOOR_WIDTH;
 const DOOR_X0 = -HALF_W - DOOR_DEPTH;
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
 const hud = document.createElement("div");
 hud.className = "hud";
-hud.textContent = "12×24′ room · 7′ + 8″ rafters";
+hud.textContent = "12×31′ room · 7′ + 8″ rafters";
 app.appendChild(hud);
 
 const controls = document.createElement("div");
@@ -93,7 +99,8 @@ function createCeilingDiscLights(parent: THREE.Group) {
   for (let row = 0; row < LIGHT_ROWS; row++) {
     for (let col = 0; col < LIGHT_COLS; col++) {
       const x = -HALF_W + ((col + 0.5) / LIGHT_COLS) * ROOM_WIDTH;
-      const z = -HALF_L + ((row + 0.5) / LIGHT_ROWS) * ROOM_LENGTH;
+      // Keep original 3×6 layout over the 24' bay — no extra lights in the extension
+      const z = Z_MIN + ((row + 0.5) / LIGHT_ROWS) * ROOM_LENGTH_MAIN;
       const y = ROOM_HEIGHT - 0.008;
 
       const fixture = new THREE.Group();
@@ -138,7 +145,7 @@ function createRafterCeiling(parent: THREE.Group) {
     rafterMat,
   );
   deck.rotation.x = Math.PI / 2;
-  deck.position.y = CEILING_TOP;
+  deck.position.set(0, CEILING_TOP, ROOM_CENTER_Z);
   parent.add(deck);
 
   // Beams span the short axis (12') and repeat along the long axis at 12" OC
@@ -146,7 +153,8 @@ function createRafterCeiling(parent: THREE.Group) {
   const rafterGeo = new THREE.BoxGeometry(ROOM_WIDTH, RAFTER_DEPTH, RAFTER_WIDTH);
 
   for (let i = 0; i < rafterCount; i++) {
-    const z = -HALF_L + i * RAFTER_SPACING;
+    const z = Z_MIN + i * RAFTER_SPACING;
+    if (z > Z_MAX + 0.01) break;
     const rafter = new THREE.Mesh(rafterGeo, rafterMat);
     rafter.position.set(0, ROOM_HEIGHT + RAFTER_DEPTH / 2, z);
     rafter.castShadow = true;
@@ -322,18 +330,27 @@ function createRoom(): THREE.Group {
 
   const floor = new THREE.Mesh(floorGeo, floorMat);
   floor.rotation.x = -Math.PI / 2;
+  floor.position.z = ROOM_CENTER_Z;
   floor.receiveShadow = true;
   room.add(floor);
 
-  // Short walls — door sits on the long wall against this corner
-  addRoomWall(room, wallMat, blackWallMat, ROOM_WIDTH, WALL_THICKNESS, 0, HALF_L);
-  addRoomWall(room, wallMat, blackWallMat, ROOM_WIDTH, WALL_THICKNESS, 0, -HALF_L);
+  // Short walls — door-end fixed; opposite wall pushed out 7'
+  addRoomWall(room, wallMat, blackWallMat, ROOM_WIDTH, WALL_THICKNESS, 0, Z_MAX);
+  addRoomWall(room, wallMat, blackWallMat, ROOM_WIDTH, WALL_THICKNESS, 0, Z_MIN);
 
   // +X long wall
-  addRoomWall(room, wallMat, blackWallMat, WALL_THICKNESS, ROOM_LENGTH, HALF_W, 0);
+  addRoomWall(
+    room,
+    wallMat,
+    blackWallMat,
+    WALL_THICKNESS,
+    ROOM_LENGTH,
+    HALF_W,
+    ROOM_CENTER_Z,
+  );
 
   // -X long wall with door cutout at -Z corner
-  const longRemain = ROOM_LENGTH - DOOR_WIDTH;
+  const longRemain = Z_MAX - DOOR_Z1;
   addRoomWall(
     room,
     wallMat,
@@ -446,7 +463,7 @@ function createCar(): THREE.Group {
 }
 
 const car = createCar();
-car.position.set(0, 0, -HALF_L + 1.2);
+car.position.set(0, 0, Z_MIN + 1.2);
 scene.add(car);
 
 const input = {
@@ -557,7 +574,8 @@ function updateCar(delta: number) {
   }
 
   const maxX = HALF_W - carHalfWidth - WALL_THICKNESS * 0.5;
-  const maxZ = HALF_L - carHalfLength - WALL_THICKNESS * 0.5;
+  const minZ = Z_MIN + carHalfLength + WALL_THICKNESS * 0.5;
+  const maxZ = Z_MAX - carHalfLength - WALL_THICKNESS * 0.5;
   const doorMargin = Math.max(carHalfWidth, carHalfLength);
   const inDoorLane =
     car.position.z >= DOOR_Z0 + doorMargin && car.position.z <= DOOR_Z1 - doorMargin;
@@ -567,7 +585,7 @@ function updateCar(delta: number) {
     : -maxX;
 
   car.position.x = THREE.MathUtils.clamp(car.position.x, minX, maxX);
-  car.position.z = THREE.MathUtils.clamp(car.position.z, -maxZ, maxZ);
+  car.position.z = THREE.MathUtils.clamp(car.position.z, minZ, maxZ);
 
   if (car.position.x < -HALF_W) {
     car.position.z = THREE.MathUtils.clamp(
