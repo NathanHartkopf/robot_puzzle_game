@@ -23,12 +23,12 @@ scene.background = new THREE.Color(0xd6e2f0);
 scene.fog = new THREE.Fog(0xd6e2f0, 40, 120);
 
 const camera = new THREE.PerspectiveCamera(
-  55,
+  75,
   window.innerWidth / window.innerHeight,
   0.1,
   200,
 );
-camera.position.set(0, 8, 14);
+camera.position.set(0, 1.35, 0.2);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -150,9 +150,10 @@ const input = {
 
 const driveSpeed = 8;
 const turnSpeed = 2.2;
-const cameraOffset = new THREE.Vector3(0, 7.5, 12);
-const cameraLook = new THREE.Vector3();
-const desiredCamera = new THREE.Vector3();
+const cameraLocalOffset = new THREE.Vector3(0, 1.35, 0.15);
+const cameraLookLocal = new THREE.Vector3(0, 1.35, 8);
+const cameraWorldPos = new THREE.Vector3();
+const cameraLookTarget = new THREE.Vector3();
 
 function setAction(action: string, pressed: boolean) {
   if (action in input) {
@@ -249,17 +250,17 @@ function updateCar(delta: number) {
   car.position.z = THREE.MathUtils.clamp(car.position.z, -90, 90);
 }
 
-function updateCamera(delta: number) {
-  desiredCamera.copy(cameraOffset).applyQuaternion(car.quaternion).add(car.position);
-  camera.position.lerp(desiredCamera, 1 - Math.exp(-4 * delta));
-  cameraLook.set(car.position.x, car.position.y + 1, car.position.z);
-  camera.lookAt(cameraLook);
+function updateCamera() {
+  cameraWorldPos.copy(cameraLocalOffset).applyQuaternion(car.quaternion).add(car.position);
+  cameraLookTarget.copy(cameraLookLocal).applyQuaternion(car.quaternion).add(car.position);
+  camera.position.copy(cameraWorldPos);
+  camera.lookAt(cameraLookTarget);
 }
 
 function animate() {
   const delta = Math.min(clock.getDelta(), 0.05);
   updateCar(delta);
-  updateCamera(delta);
+  updateCamera();
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }
