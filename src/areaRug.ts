@@ -83,21 +83,17 @@ function createFurPatternTexture(size = 1024): THREE.CanvasTexture {
         0.5 *
           Math.sin(u * 37.2 + v * 19.1) *
           Math.sin(u * 11.7 - v * 29.3);
-      let r = 0.55 + mottling * 0.08;
-      let g = 0.4 + mottling * 0.05;
-      let b = 0.22 + mottling * 0.03;
+      // Soft white / ivory pile with gentle mottling and a slightly cooler border
+      let r = 0.92 + mottling * 0.05;
+      let g = 0.92 + mottling * 0.05;
+      let b = 0.94 + mottling * 0.04;
 
       if (edge < 0.06) {
         const t = edge / 0.06;
-        r = 0.38 + t * 0.12;
-        g = 0.26 + t * 0.1;
-        b = 0.14 + t * 0.06;
+        r = 0.82 + t * 0.1;
+        g = 0.82 + t * 0.1;
+        b = 0.86 + t * 0.08;
       }
-
-      // Match floor brown family
-      r *= 0.78;
-      g *= 0.72;
-      b *= 0.55;
 
       data[i] = Math.round(r * 255);
       data[i + 1] = Math.round(g * 255);
@@ -228,12 +224,12 @@ function createFurShellMaterial(
       uFurMask: { value: furMask },
       uPattern: { value: pattern },
       uDensity: { value: FUR_DENSITY },
-      uRootColor: { value: new THREE.Color(0x6e4a28) },
-      uTipColor: { value: new THREE.Color(0xc49a5c) },
+      uRootColor: { value: new THREE.Color(0xe8e8ec) },
+      uTipColor: { value: new THREE.Color(0xffffff) },
       uLightDir: { value: new THREE.Vector3(0.35, 0.9, 0.25).normalize() },
-      uLightColor: { value: new THREE.Color(0xfff1df) },
-      uAmbient: { value: new THREE.Color(0x3a2a1c) },
-      uOcclusion: { value: 0.42 },
+      uLightColor: { value: new THREE.Color(0xfff7ee) },
+      uAmbient: { value: new THREE.Color(0x6a6a72) },
+      uOcclusion: { value: 0.55 },
     },
     transparent: true,
     side: THREE.DoubleSide,
@@ -252,13 +248,13 @@ export function createAreaRugNearStairs(zMin: number): THREE.Group {
 
   // Opaque underlay so floor doesn't show through discarded strands
   const baseMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(0x6e4a28),
+    color: new THREE.Color(0xf2f2f6),
     map: pattern,
     roughness: 0.95,
     metalness: 0.0,
-    sheen: 0.2,
-    sheenColor: new THREE.Color(0xa87840),
-    sheenRoughness: 0.6,
+    sheen: 0.25,
+    sheenColor: new THREE.Color(0xffffff),
+    sheenRoughness: 0.55,
   });
   const base = new THREE.Mesh(
     new THREE.PlaneGeometry(RUG_SIZE, RUG_SIZE, 1, 1),
