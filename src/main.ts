@@ -104,21 +104,19 @@ videoShell.className = "video-shell";
 stage.appendChild(videoShell);
 
 const ptzPad = document.createElement("div");
-ptzPad.className = "ptz-chrome";
+ptzPad.className = "ptz-screen";
+ptzPad.hidden = true;
 ptzPad.innerHTML = `
   <button type="button" class="ptz-edge ptz-up" data-ptz="up" aria-label="Pan up">▲</button>
   <button type="button" class="ptz-edge ptz-left" data-ptz="left" aria-label="Pan left">◀</button>
-  <div class="video-slot"></div>
   <button type="button" class="ptz-edge ptz-right" data-ptz="right" aria-label="Pan right">▶</button>
+  <button type="button" class="ptz-edge ptz-down" data-ptz="down" aria-label="Pan down">▼</button>
   <div class="ptz-zoom">
     <button type="button" data-ptz="zoomin" aria-label="Zoom in">＋</button>
     <button type="button" data-ptz="zoomout" aria-label="Zoom out">－</button>
   </div>
-  <button type="button" class="ptz-edge ptz-down" data-ptz="down" aria-label="Pan down">▼</button>
 `;
-videoShell.appendChild(ptzPad);
-
-const videoSlot = ptzPad.querySelector<HTMLDivElement>(".video-slot")!;
+app.appendChild(ptzPad);
 
 const hud = document.createElement("div");
 hud.className = "hud";
@@ -217,7 +215,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.2925;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.domElement.classList.add("viewport");
-videoSlot.appendChild(renderer.domElement);
+videoShell.appendChild(renderer.domElement);
 
 /** FPV-only film grain (ceiling cam stays clean) */
 const fpvComposer = new EffectComposer(renderer);
@@ -257,23 +255,21 @@ function updateFilmGrainStutter(delta: number) {
 }
 
 const CAM_BAR_H = 48;
-const PTZ_EDGE = 44;
-const PTZ_ZOOM_W = 44;
 const STAGE_PAD = 12;
+/** Screen margin reserved for PTZ edge controls (keeps them off the feed) */
+const PTZ_SCREEN_GUTTER = 64;
 
 function layoutViewport() {
-  const ptzOn = cameraMode === "ceiling";
-  const chromeX = ptzOn ? PTZ_EDGE * 2 + PTZ_ZOOM_W : 0;
-  const chromeY = ptzOn ? PTZ_EDGE * 2 : 0;
-  // 2px shell border so canvas doesn't spill into PTZ edge hit targets
   const shellBorder = 2;
+  const ptzOn = cameraMode === "ceiling";
+  const gutter = ptzOn ? PTZ_SCREEN_GUTTER : 0;
   const availW = Math.max(
     160,
-    window.innerWidth - STAGE_PAD * 2 - chromeX - shellBorder,
+    window.innerWidth - STAGE_PAD * 2 - shellBorder - gutter * 2,
   );
   const availH = Math.max(
     120,
-    window.innerHeight - STAGE_PAD * 2 - CAM_BAR_H - chromeY - shellBorder,
+    window.innerHeight - STAGE_PAD * 2 - CAM_BAR_H - shellBorder - gutter * 2,
   );
   const availAspect = availW / availH;
   let cssW: number;
@@ -288,8 +284,8 @@ function layoutViewport() {
   const canvas = renderer.domElement;
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
-  stage.style.width = `${cssW + chromeX}px`;
-  stage.classList.toggle("is-ptz", ptzOn);
+  stage.style.width = `${cssW}px`;
+  document.body.classList.toggle("is-ptz", cameraMode === "ceiling");
 }
 
 layoutViewport();
@@ -1877,6 +1873,7 @@ function refreshCeilingHud() {
   freeCamToggle.hidden = false;
   freeCamToggle.textContent = ceilingFollow ? "Free Cam" : "Follow Car";
   freeCamToggle.classList.toggle("is-free", !ceilingFollow);
+  ptzPad.hidden = false;
   syncCamBar();
   layoutViewport();
 }
@@ -1887,6 +1884,7 @@ function setCameraMode(mode: CameraMode) {
     ceilingFollow = true;
     freeCamToggle.hidden = true;
     freeCamToggle.classList.remove("is-free");
+    ptzPad.hidden = true;
     hud.textContent = "12×31′ room · 7′ + 8″ rafters";
     syncCamBar();
     layoutViewport();
