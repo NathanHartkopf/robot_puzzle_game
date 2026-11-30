@@ -87,6 +87,13 @@ cameraToggle.className = "camera-toggle";
 cameraToggle.textContent = "Ceiling Cam";
 topActions.appendChild(cameraToggle);
 
+const freeCamToggle = document.createElement("button");
+freeCamToggle.type = "button";
+freeCamToggle.className = "free-cam-toggle";
+freeCamToggle.textContent = "Free Cam";
+freeCamToggle.hidden = true;
+topActions.appendChild(freeCamToggle);
+
 const laserToggle = document.createElement("button");
 laserToggle.type = "button";
 laserToggle.className = "laser-toggle";
@@ -100,6 +107,19 @@ activateBtn.textContent = "Activate";
 activateBtn.disabled = true;
 activateBtn.hidden = true;
 topActions.appendChild(activateBtn);
+
+const ptzPad = document.createElement("div");
+ptzPad.className = "ptz-pad";
+ptzPad.hidden = true;
+ptzPad.innerHTML = `
+  <button type="button" data-ptz="up" aria-label="Pan up">▲</button>
+  <button type="button" data-ptz="left" aria-label="Pan left">◀</button>
+  <button type="button" data-ptz="down" aria-label="Pan down">▼</button>
+  <button type="button" data-ptz="right" aria-label="Pan right">▶</button>
+  <button type="button" data-ptz="zoomin" aria-label="Zoom in">＋</button>
+  <button type="button" data-ptz="zoomout" aria-label="Zoom out">－</button>
+`;
+app.appendChild(ptzPad);
 
 const controls = document.createElement("div");
 controls.className = "controls";
@@ -138,13 +158,13 @@ ceilingCamera.layers.enable(1); // show roof laser from ceiling cam
 
 type CameraMode = "driver" | "ceiling";
 let cameraMode: CameraMode = "driver";
+let activePtzIndex = 0;
+let ceilingFollow = true;
 
-/** Corner opposite the stair entrance: +X / +Z (far from doorway) */
-const CEILING_CAM_MOUNT = new THREE.Vector3(
-  HALF_W - 0.28,
-  ROOM_HEIGHT - 0.1,
-  Z_MAX - 0.28,
-);
+/** PTZ A: far corner opposite the stair entrance (+X / +Z) */
+const CEILING_CAM_A = new THREE.Vector3(HALF_W - 0.28, ROOM_HEIGHT - 0.1, Z_MAX - 0.28);
+/** PTZ B: opposite corner across from the stairs (+X / stair-end) */
+const CEILING_CAM_B = new THREE.Vector3(HALF_W - 0.28, ROOM_HEIGHT - 0.1, Z_MIN + 0.28);
 
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
@@ -1191,9 +1211,17 @@ const car = createCar();
 car.position.set(0, 0, Z_MIN + 1.2);
 scene.add(car);
 
-function createCeilingPanTiltCamera(): THREE.Group {
+type PtzUnit = {
+  name: string;
+  mount: THREE.Vector3;
+  rig: THREE.Group;
+  freeLookTarget: THREE.Vector3;
+  freeFov: number;
+};
+
+function createCeilingPanTiltCamera(mount: THREE.Vector3): THREE.Group {
   const rig = new THREE.Group();
-  rig.position.copy(CEILING_CAM_MOUNT);
+  rig.position.copy(mount);
 
   const metal = new THREE.MeshStandardMaterial({
     color: 0x2a2d33,
@@ -1213,7 +1241,6 @@ function createCeilingPanTiltCamera(): THREE.Group {
     envMapIntensity: 0.8,
   });
 
-  // Ceiling plate + hang stem
   const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 20), metal);
   plate.position.y = 0.06;
   rig.add(plate);
@@ -1256,8 +1283,35 @@ function createCeilingPanTiltCamera(): THREE.Group {
   return rig;
 }
 
-const ceilingRig = createCeilingPanTiltCamera();
-scene.add(ceilingRig);
+function makePtz(name: string, mount: THREE.Vector3): PtzUnit {
+  const rig = createCeilingPanTiltCamera(mount);
+  scene.add(rig);
+  return {
+    name,
+    mount,
+    rig,
+    freeLookTarget: new THREE.Vector3(0, ROBOT_HEIGHT * 0.55, ROOM_CENTER_Z),
+    freeFov: 35,
+  };
+}
+
+const ptzCams: PtzUnit[] = [
+  makePtz("PTZ A", CEILING_CAM_A),
+  makePtz("PTZ B", CEILING_CAM_B),
+];
+
+type PtzPadAction = "up" | "down" | "left" | "right" | "zoomin" | "zoomout";
+const ptzPadHeld: Record<PtzPadAction, Set<number>> = {
+  up: new Set(),
+  down: new Set(),
+  left: new Set(),
+  right: new Set(),
+  zoomin: new Set(),
+  zoomout: new Set(),
+};
+
+const PTZ_PAN_SPEED = 2.8;
+const PTZ_ZOOM_SPEED = 28;
 
 const input = {
   forward: false,
@@ -1534,10 +1588,10 @@ function updateCar(delta: number) {
   }
 }
 
-function syncCeilingRigAim(target: THREE.Vector3) {
-  const panYaw = ceilingRig.userData.panYaw as THREE.Group;
-  const tiltPitch = ceilingRig.userData.tiltPitch as THREE.Group;
-  ceilingLookDir.subVectors(target, CEILING_CAM_MOUNT).normalize();
+function syncCeilingRigAim(ptz: PtzUnit, target: THREE.Vector3) {
+  const panYaw = ptz.rig.userData.panYaw as THREE.Group;
+  const tiltPitch = ptz.rig.userData.tiltPitch as THREE.Group;
+  ceilingLookDir.subVectors(target, ptz.mount).normalize();
   panYaw.rotation.y = Math.atan2(ceilingLookDir.x, ceilingLookDir.z);
   tiltPitch.rotation.x = Math.atan2(
     -ceilingLookDir.y,
@@ -1557,41 +1611,182 @@ function ceilingFovForDistance(distance: number): number {
   );
 }
 
-function updateCamera() {
-  ceilingLookTarget.set(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z);
-  syncCeilingRigAim(ceilingLookTarget);
+function activePtz(): PtzUnit {
+  return ptzCams[activePtzIndex];
+}
+
+function updateFreePtz(delta: number) {
+  const ptz = activePtz();
+  let dx = 0;
+  let dz = 0;
+  if (ptzPadHeld.left.size) dx -= 1;
+  if (ptzPadHeld.right.size) dx += 1;
+  if (ptzPadHeld.up.size) dz -= 1;
+  if (ptzPadHeld.down.size) dz += 1;
+  if (dx !== 0 || dz !== 0) {
+    const len = Math.hypot(dx, dz) || 1;
+    ptz.freeLookTarget.x += (dx / len) * PTZ_PAN_SPEED * delta;
+    ptz.freeLookTarget.z += (dz / len) * PTZ_PAN_SPEED * delta;
+    ptz.freeLookTarget.x = THREE.MathUtils.clamp(
+      ptz.freeLookTarget.x,
+      -HALF_W + 0.4,
+      HALF_W - 0.4,
+    );
+    ptz.freeLookTarget.z = THREE.MathUtils.clamp(
+      ptz.freeLookTarget.z,
+      Z_MIN + 0.4,
+      Z_MAX - 0.4,
+    );
+  }
+  if (ptzPadHeld.zoomin.size) {
+    ptz.freeFov = Math.max(CEILING_CAM_FOV_MIN, ptz.freeFov - PTZ_ZOOM_SPEED * delta);
+  }
+  if (ptzPadHeld.zoomout.size) {
+    ptz.freeFov = Math.min(CEILING_CAM_FOV_MAX, ptz.freeFov + PTZ_ZOOM_SPEED * delta);
+  }
+}
+
+function updateCamera(delta = 0) {
+  const carTarget = ceilingLookTarget.set(
+    car.position.x,
+    ROBOT_HEIGHT * 0.55,
+    car.position.z,
+  );
+
+  // Aim all PTZ bodies (follow car when not actively viewing free-aim elsewhere)
+  for (let i = 0; i < ptzCams.length; i++) {
+    const ptz = ptzCams[i];
+    const aim =
+      cameraMode === "ceiling" && i === activePtzIndex && !ceilingFollow
+        ? ptz.freeLookTarget
+        : carTarget;
+    syncCeilingRigAim(ptz, aim);
+  }
 
   if (cameraMode === "driver") {
-    ceilingRig.visible = true;
+    for (const ptz of ptzCams) ptz.rig.visible = true;
     cameraWorldPos.copy(cameraLocalOffset).applyQuaternion(car.quaternion).add(car.position);
     cameraLookTarget.copy(cameraLookLocal).applyQuaternion(car.quaternion).add(car.position);
     driverCamera.position.copy(cameraWorldPos);
     driverCamera.lookAt(cameraLookTarget);
-  } else {
-    // Hide the PTZ body while looking through it; zoom tracks distance
-    ceilingRig.visible = false;
-    ceilingCamera.position.copy(CEILING_CAM_MOUNT);
-    const distance = ceilingCamera.position.distanceTo(ceilingLookTarget);
-    ceilingCamera.fov = ceilingFovForDistance(distance);
-    ceilingCamera.updateProjectionMatrix();
-    ceilingCamera.lookAt(ceilingLookTarget);
+    return;
   }
+
+  if (!ceilingFollow) updateFreePtz(delta);
+
+  const ptz = activePtz();
+  for (let i = 0; i < ptzCams.length; i++) {
+    ptzCams[i].rig.visible = i !== activePtzIndex;
+  }
+
+  const look = ceilingFollow ? carTarget : ptz.freeLookTarget;
+  ceilingCamera.position.copy(ptz.mount);
+  if (ceilingFollow) {
+    const distance = ceilingCamera.position.distanceTo(look);
+    ceilingCamera.fov = ceilingFovForDistance(distance);
+  } else {
+    ceilingCamera.fov = ptz.freeFov;
+  }
+  ceilingCamera.updateProjectionMatrix();
+  ceilingCamera.lookAt(look);
+}
+
+function refreshCeilingHud() {
+  const ptz = activePtz();
+  const followLabel = ceilingFollow ? "tracking" : "free";
+  hud.textContent = `${ptz.name} · ${followLabel}`;
+  freeCamToggle.hidden = false;
+  freeCamToggle.textContent = ceilingFollow ? "Free Cam" : "Follow Car";
+  freeCamToggle.classList.toggle("is-free", !ceilingFollow);
+  ptzPad.hidden = ceilingFollow;
+  cameraToggle.textContent =
+    activePtzIndex === 0 ? "Ceiling Cam B" : "Driver Cam";
+  cameraToggle.classList.add("is-ceiling");
 }
 
 function setCameraMode(mode: CameraMode) {
   cameraMode = mode;
-  cameraToggle.textContent = mode === "driver" ? "Ceiling Cam" : "Driver Cam";
-  cameraToggle.classList.toggle("is-ceiling", mode === "ceiling");
-  hud.textContent =
-    mode === "driver"
-      ? "12×31′ room · 7′ + 8″ rafters"
-      : "Ceiling PTZ · auto-zoom · tracking robot";
+  if (mode === "driver") {
+    ceilingFollow = true;
+    freeCamToggle.hidden = true;
+    freeCamToggle.classList.remove("is-free");
+    ptzPad.hidden = true;
+    cameraToggle.textContent = "Ceiling Cam";
+    cameraToggle.classList.remove("is-ceiling");
+    hud.textContent = "12×31′ room · 7′ + 8″ rafters";
+  } else {
+    refreshCeilingHud();
+  }
+}
+
+function cycleCameraView() {
+  if (cameraMode === "driver") {
+    activePtzIndex = 0;
+    ceilingFollow = true;
+    setCameraMode("ceiling");
+    return;
+  }
+  if (activePtzIndex === 0) {
+    activePtzIndex = 1;
+    ceilingFollow = true;
+    refreshCeilingHud();
+    return;
+  }
+  setCameraMode("driver");
 }
 
 cameraToggle.addEventListener("pointerdown", (event) => {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   event.preventDefault();
-  setCameraMode(cameraMode === "driver" ? "ceiling" : "driver");
+  cycleCameraView();
+});
+
+freeCamToggle.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.preventDefault();
+  if (cameraMode !== "ceiling") return;
+  ceilingFollow = !ceilingFollow;
+  if (!ceilingFollow) {
+    const ptz = activePtz();
+    ptz.freeLookTarget.set(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z);
+    ptz.freeFov = ceilingCamera.fov;
+  }
+  refreshCeilingHud();
+});
+
+ptzPad.querySelectorAll<HTMLButtonElement>("button[data-ptz]").forEach((button) => {
+  const action = button.dataset.ptz as PtzPadAction;
+  button.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    ptzPadHeld[action].add(event.pointerId);
+    button.classList.add("is-active");
+  });
+  const release = (pointerId: number) => {
+    if (!ptzPadHeld[action].delete(pointerId)) return;
+    if (ptzPadHeld[action].size === 0) button.classList.remove("is-active");
+  };
+  button.addEventListener("pointerup", (event) => {
+    event.preventDefault();
+    release(event.pointerId);
+  });
+  button.addEventListener("pointercancel", (event) => {
+    event.preventDefault();
+    release(event.pointerId);
+  });
+  button.addEventListener("pointerout", (event) => {
+    if (event.pointerType === "mouse") release(event.pointerId);
+  });
+});
+
+window.addEventListener("pointerup", (event) => {
+  (Object.keys(ptzPadHeld) as PtzPadAction[]).forEach((action) => {
+    if (ptzPadHeld[action].delete(event.pointerId)) {
+      ptzPad
+        .querySelector(`button[data-ptz="${action}"]`)
+        ?.classList.remove("is-active");
+    }
+  });
 });
 
 type LaserState = {
@@ -1725,7 +1920,16 @@ activateBtn.addEventListener("pointerdown", (event) => {
 window.addEventListener("keydown", (event) => {
   if (event.repeat) return;
   if (event.key.toLowerCase() === "c") {
-    setCameraMode(cameraMode === "driver" ? "ceiling" : "driver");
+    cycleCameraView();
+  }
+  if (event.key.toLowerCase() === "f" && cameraMode === "ceiling") {
+    ceilingFollow = !ceilingFollow;
+    if (!ceilingFollow) {
+      const ptz = activePtz();
+      ptz.freeLookTarget.set(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z);
+      ptz.freeFov = ceilingCamera.fov;
+    }
+    refreshCeilingHud();
   }
   if (event.key.toLowerCase() === "l") {
     const laser = car.userData.laser as LaserState;
@@ -1743,7 +1947,7 @@ function animate() {
   updateCar(delta);
   car.updateMatrixWorld(true);
   updateLaser();
-  updateCamera();
+  updateCamera(delta);
   if (cameraMode === "driver") {
     updateFilmGrainStutter(delta);
     fpvComposer.render(delta);
