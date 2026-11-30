@@ -259,27 +259,41 @@ const STAGE_PAD = 12;
 
 function layoutViewport() {
   const shellBorder = 2;
-  // Feed size stays the same in driver and PTZ — controls float on the screen
-  const availW = Math.max(160, window.innerWidth - STAGE_PAD * 2 - shellBorder);
-  const availH = Math.max(
-    120,
-    window.innerHeight - STAGE_PAD * 2 - CAM_BAR_H - shellBorder,
-  );
-  const availAspect = availW / availH;
+  const portrait = window.matchMedia("(orientation: portrait)").matches;
+  document.body.classList.toggle("is-portrait", portrait);
+  document.body.classList.toggle("is-ptz", cameraMode === "ceiling");
+
+  // Use #app box (already inset by safe-area padding)
+  const appW = app.clientWidth;
+  const appH = app.clientHeight;
+
   let cssW: number;
   let cssH: number;
-  if (availAspect > VIEW_ASPECT) {
-    cssH = availH;
-    cssW = availH * VIEW_ASPECT;
+
+  if (portrait) {
+    // Full width in portrait — height follows the fixed 4:3 feed aspect
+    cssW = Math.max(160, appW);
+    cssH = cssW / VIEW_ASPECT;
   } else {
-    cssW = availW;
-    cssH = availW / VIEW_ASPECT;
+    const availW = Math.max(160, appW - STAGE_PAD * 2 - shellBorder);
+    const availH = Math.max(
+      120,
+      appH - STAGE_PAD * 2 - CAM_BAR_H - shellBorder,
+    );
+    const availAspect = availW / availH;
+    if (availAspect > VIEW_ASPECT) {
+      cssH = availH;
+      cssW = availH * VIEW_ASPECT;
+    } else {
+      cssW = availW;
+      cssH = availW / VIEW_ASPECT;
+    }
   }
+
   const canvas = renderer.domElement;
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
-  stage.style.width = `${cssW}px`;
-  document.body.classList.toggle("is-ptz", cameraMode === "ceiling");
+  stage.style.width = portrait ? "100%" : `${cssW}px`;
 }
 
 layoutViewport();
