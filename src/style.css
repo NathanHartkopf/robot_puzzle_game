@@ -262,14 +262,14 @@ body.is-portrait canvas.viewport {
   appearance: none;
   pointer-events: auto;
   border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(12, 16, 28, 0.82);
+  /* Solid fill — backdrop-filter breaks center hit-testing on iOS Safari */
+  background: rgba(12, 16, 28, 0.94);
   color: #f4f6fb;
   font-size: 18px;
   font-weight: 700;
   cursor: pointer;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  backdrop-filter: blur(8px);
   border-radius: 12px;
 }
 
@@ -339,9 +339,11 @@ body.is-portrait canvas.viewport {
 
 .controls {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: 28px;
-  transform: translateX(-50%);
+  margin-inline: auto;
+  width: max-content;
   display: grid;
   z-index: 10;
   user-select: none;
@@ -397,7 +399,6 @@ body:not(.is-portrait) .label-full {
 
 /* Portrait: D-pad quad with laser / activate in top corners */
 body.is-portrait .controls {
-  left: 50%;
   bottom: max(18px, env(safe-area-inset-bottom, 0px));
   width: min(280px, calc(100vw - 24px));
   grid-template-columns: repeat(3, 1fr);
@@ -442,8 +443,10 @@ body.is-portrait .activate-toggle[hidden] {
 .controls button {
   appearance: none;
   position: relative;
+  z-index: 1;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(12, 16, 28, 0.72);
+  /* Solid fill — backdrop-filter breaks center hit-testing on iOS Safari */
+  background: rgba(12, 16, 28, 0.94);
   color: #f4f6fb;
   border-radius: 12px;
   padding: 14px 12px;
@@ -452,9 +455,8 @@ body.is-portrait .activate-toggle[hidden] {
   font-weight: 600;
   letter-spacing: 0.02em;
   cursor: pointer;
-  backdrop-filter: blur(8px);
-  transition: background 0.12s ease, transform 0.08s ease, border-color 0.12s ease;
-  touch-action: none;
+  transition: background 0.12s ease, border-color 0.12s ease;
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
   user-select: none;
@@ -491,9 +493,8 @@ body.is-portrait .ctrl-corner {
 
 .controls button:active,
 .controls button.is-active {
-  background: rgba(64, 120, 220, 0.75);
+  background: rgba(64, 120, 220, 0.88);
   border-color: rgba(140, 180, 255, 0.85);
-  transform: scale(0.97);
 }
 
 .hud {
@@ -539,8 +540,10 @@ body.is-portrait .top-actions {
 .laser-toggle,
 .activate-toggle {
   appearance: none;
+  position: relative;
+  z-index: 11;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(12, 16, 28, 0.72);
+  background: rgba(12, 16, 28, 0.94);
   color: #f4f6fb;
   border-radius: 12px;
   padding: 12px 16px;
@@ -549,7 +552,6 @@ body.is-portrait .top-actions {
   font-weight: 600;
   letter-spacing: 0.02em;
   cursor: pointer;
-  backdrop-filter: blur(8px);
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
