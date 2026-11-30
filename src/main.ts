@@ -1120,8 +1120,8 @@ const MOVE_RAMP_TIME = 0.18;
 const moveRampRate = 1 / MOVE_RAMP_TIME;
 const carHalfLength = ROBOT_LENGTH / 2;
 const carHalfWidth = ROBOT_WIDTH / 2;
-// Driver eye height — laser hardware is layer-culled from FPV
-const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT * 0.92, ROBOT_LENGTH * 0.05);
+// Driver POV ahead of the bumper so body trim isn't in frame
+const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT * 0.92, ROBOT_LENGTH * 0.52);
 const cameraLookLocal = new THREE.Vector3(0, ROBOT_HEIGHT * 0.85, 2);
 const cameraWorldPos = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
