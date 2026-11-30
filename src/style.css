@@ -286,6 +286,15 @@ body.is-portrait .video-shell {
   opacity: 0.35;
 }
 
+.battery-hud.is-dead {
+  background: #000;
+}
+
+.battery-hud.is-dead .battery-meter,
+.battery-hud.is-dead .battery-warn {
+  display: none !important;
+}
+
 .battery-warn {
   position: absolute;
   left: 50%;
@@ -314,6 +323,40 @@ body.is-portrait .video-shell {
   font-size: clamp(13px, 2.6vw, 18px);
   font-weight: 600;
   opacity: 0.95;
+}
+
+.battery-dead-msg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  color: #fff;
+  padding: 24px;
+}
+
+.battery-dead-msg[hidden] {
+  display: none !important;
+}
+
+.battery-dead-title {
+  font-size: clamp(18px, 4vw, 30px);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.battery-dead-sub {
+  font-size: clamp(14px, 3vw, 20px);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  opacity: 0.9;
+}
+
+body.battery-dead canvas.viewport {
+  visibility: hidden;
 }
 
 @keyframes battery-flash {

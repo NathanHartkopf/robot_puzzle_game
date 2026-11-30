@@ -120,13 +120,20 @@ batteryHud.innerHTML = `
     <p class="battery-warn-title">Get to Battery Station!</p>
     <p class="battery-warn-time"><span class="battery-warn-secs">60</span> seconds of battery remaining</p>
   </div>
+  <div class="battery-dead-msg" hidden>
+    <p class="battery-dead-title">Battery Change in Progress</p>
+    <p class="battery-dead-sub">Resetting</p>
+  </div>
 `;
 videoShell.appendChild(batteryHud);
+const batteryMeter = batteryHud.querySelector<HTMLDivElement>(".battery-meter")!;
 const batteryFill = batteryHud.querySelector<HTMLDivElement>(".battery-fill")!;
 const batteryWarn = batteryHud.querySelector<HTMLDivElement>(".battery-warn")!;
 const batteryWarnSecs = batteryHud.querySelector<HTMLSpanElement>(".battery-warn-secs")!;
+const batteryDeadMsg = batteryHud.querySelector<HTMLDivElement>(".battery-dead-msg")!;
 /** Wall-clock start of battery drain (clock.elapsedTime); set on first animate tick */
 let batteryStartElapsed: number | null = null;
+let batteryDead = false;
 
 const ptzPad = document.createElement("div");
 ptzPad.className = "ptz-screen";
@@ -2181,9 +2188,20 @@ function refreshCeilingHud() {
   layoutViewport();
 }
 
+function enterBatteryDead() {
+  batteryDead = true;
+  batteryHud.hidden = false;
+  batteryHud.classList.add("is-dead");
+  batteryMeter.hidden = true;
+  batteryWarn.hidden = true;
+  batteryDeadMsg.hidden = false;
+  document.body.classList.add("battery-dead");
+}
+
 function setCameraMode(mode: CameraMode) {
   cameraMode = mode;
-  batteryHud.hidden = mode !== "driver";
+  // Dead battery blackout stays on every camera until refresh
+  batteryHud.hidden = !batteryDead && mode !== "driver";
   if (mode === "driver") {
     ceilingFollow = true;
     freeCamToggle.hidden = true;
@@ -2198,6 +2216,7 @@ function setCameraMode(mode: CameraMode) {
 }
 
 function updateBatteryHud(elapsed: number) {
+  if (batteryDead) return;
   if (batteryStartElapsed === null) batteryStartElapsed = elapsed;
   const remaining = Math.max(
     0,
@@ -2208,6 +2227,11 @@ function updateBatteryHud(elapsed: number) {
   batteryHud.classList.toggle("is-low", remaining <= BATTERY_WARN_SEC);
   batteryHud.classList.toggle("is-critical", remaining <= 15);
   batteryHud.classList.toggle("is-empty", remaining <= 0);
+
+  if (remaining <= 0) {
+    enterBatteryDead();
+    return;
+  }
 
   const warn = remaining <= BATTERY_WARN_SEC;
   batteryWarn.hidden = !warn;
