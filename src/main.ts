@@ -1356,8 +1356,8 @@ const input = {
 
 const driveSpeed = 0.45;
 const turnSpeed = 1.3;
-/** Delayed control application (seconds) */
-const INPUT_LAG = 0.5;
+/** Delayed control application for every input (seconds) */
+const INPUT_LAG = 0.25;
 /** Short ease onto / off of full speed (seconds to ramp 0→1) */
 const MOVE_RAMP_TIME = 0.18;
 const moveRampRate = 1 / MOVE_RAMP_TIME;
@@ -1513,6 +1513,54 @@ const inputHistory: InputSnapshot[] = [];
 let driveAxis = 0;
 let turnAxis = 0;
 
+type PtzSnapshot = {
+  t: number;
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+  zoomin: boolean;
+  zoomout: boolean;
+};
+const ptzHistory: PtzSnapshot[] = [];
+
+type ScheduledControl = { at: number; run: () => void };
+const controlQueue: ScheduledControl[] = [];
+
+function scheduleControl(run: () => void) {
+  controlQueue.push({ at: clock.elapsedTime + INPUT_LAG, run });
+}
+
+function flushControlQueue() {
+  const now = clock.elapsedTime;
+  while (controlQueue.length > 0 && controlQueue[0].at <= now) {
+    controlQueue.shift()!.run();
+  }
+}
+
+function pruneHistory<T extends { t: number }>(history: T[], elapsed: number) {
+  const pruneBefore = elapsed - INPUT_LAG - 0.25;
+  while (history.length > 1 && history[0].t < pruneBefore) {
+    history.shift();
+  }
+}
+
+function sampleAtLag<T extends { t: number }>(
+  history: T[],
+  elapsed: number,
+  empty: Omit<T, "t">,
+): Omit<T, "t"> {
+  const target = elapsed - INPUT_LAG;
+  if (history.length === 0 || history[0].t > target) return empty;
+  let sample = history[0];
+  for (let i = 1; i < history.length; i++) {
+    if (history[i].t <= target) sample = history[i];
+    else break;
+  }
+  const { t: _t, ...rest } = sample;
+  return rest;
+}
+
 function recordInputSample(elapsed: number) {
   inputHistory.push({
     t: elapsed,
@@ -1521,28 +1569,40 @@ function recordInputSample(elapsed: number) {
     left: input.left,
     right: input.right,
   });
-  const pruneBefore = elapsed - INPUT_LAG - 0.25;
-  while (inputHistory.length > 1 && inputHistory[0].t < pruneBefore) {
-    inputHistory.shift();
-  }
+  pruneHistory(inputHistory, elapsed);
 }
 
 function getLaggedInput(elapsed: number): Omit<InputSnapshot, "t"> {
-  const target = elapsed - INPUT_LAG;
-  if (inputHistory.length === 0 || inputHistory[0].t > target) {
-    return { forward: false, backward: false, left: false, right: false };
-  }
-  let sample = inputHistory[0];
-  for (let i = 1; i < inputHistory.length; i++) {
-    if (inputHistory[i].t <= target) sample = inputHistory[i];
-    else break;
-  }
-  return {
-    forward: sample.forward,
-    backward: sample.backward,
-    left: sample.left,
-    right: sample.right,
-  };
+  return sampleAtLag(inputHistory, elapsed, {
+    forward: false,
+    backward: false,
+    left: false,
+    right: false,
+  });
+}
+
+function recordPtzSample(elapsed: number) {
+  ptzHistory.push({
+    t: elapsed,
+    up: ptzPadHeld.up.size > 0,
+    down: ptzPadHeld.down.size > 0,
+    left: ptzPadHeld.left.size > 0,
+    right: ptzPadHeld.right.size > 0,
+    zoomin: ptzPadHeld.zoomin.size > 0,
+    zoomout: ptzPadHeld.zoomout.size > 0,
+  });
+  pruneHistory(ptzHistory, elapsed);
+}
+
+function getLaggedPtz(elapsed: number): Omit<PtzSnapshot, "t"> {
+  return sampleAtLag(ptzHistory, elapsed, {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+    zoomin: false,
+    zoomout: false,
+  });
 }
 
 function approachAxis(current: number, target: number, delta: number): number {
@@ -1672,13 +1732,14 @@ function initFreeAimFromPoint(ptz: PtzUnit, target: THREE.Vector3) {
 
 function updateFreePtz(delta: number) {
   const ptz = activePtz();
+  const lagged = getLaggedPtz(clock.elapsedTime);
 
   let yawInput = 0;
   let pitchInput = 0;
-  if (ptzPadHeld.left.size) yawInput += 1;
-  if (ptzPadHeld.right.size) yawInput -= 1;
-  if (ptzPadHeld.up.size) pitchInput += 1;
-  if (ptzPadHeld.down.size) pitchInput -= 1;
+  if (lagged.left) yawInput += 1;
+  if (lagged.right) yawInput -= 1;
+  if (lagged.up) pitchInput += 1;
+  if (lagged.down) pitchInput -= 1;
 
   if (yawInput !== 0 || pitchInput !== 0) {
     ptz.freeYaw += yawInput * PTZ_YAW_SPEED * delta;
@@ -1690,10 +1751,10 @@ function updateFreePtz(delta: number) {
     syncFreeLookTargetFromAngles(ptz);
   }
 
-  if (ptzPadHeld.zoomin.size || ptzPadHeld.zoomout.size) {
+  if (lagged.zoomin || lagged.zoomout) {
     let zoom = fovToZoom(ptz.freeFov);
-    if (ptzPadHeld.zoomin.size) zoom += PTZ_ZOOM_SPEED * delta;
-    if (ptzPadHeld.zoomout.size) zoom -= PTZ_ZOOM_SPEED * delta;
+    if (lagged.zoomin) zoom += PTZ_ZOOM_SPEED * delta;
+    if (lagged.zoomout) zoom -= PTZ_ZOOM_SPEED * delta;
     ptz.freeFov = zoomToFov(zoom);
   }
 }
@@ -1792,15 +1853,7 @@ function cycleCameraView() {
   setCameraMode("driver");
 }
 
-cameraToggle.addEventListener("pointerdown", (event) => {
-  if (event.pointerType === "mouse" && event.button !== 0) return;
-  event.preventDefault();
-  cycleCameraView();
-});
-
-freeCamToggle.addEventListener("pointerdown", (event) => {
-  if (event.pointerType === "mouse" && event.button !== 0) return;
-  event.preventDefault();
+function toggleFreeCam() {
   if (cameraMode !== "ceiling") return;
   ceilingFollow = !ceilingFollow;
   if (!ceilingFollow) {
@@ -1812,6 +1865,18 @@ freeCamToggle.addEventListener("pointerdown", (event) => {
     ptz.freeFov = ceilingCamera.fov;
   }
   refreshCeilingHud();
+}
+
+cameraToggle.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.preventDefault();
+  scheduleControl(() => cycleCameraView());
+});
+
+freeCamToggle.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.preventDefault();
+  scheduleControl(() => toggleFreeCam());
 });
 
 ptzPad.querySelectorAll<HTMLButtonElement>("button[data-ptz]").forEach((button) => {
@@ -1966,43 +2031,40 @@ laserToggle.addEventListener("pointerdown", (event) => {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   event.preventDefault();
   const laser = car.userData.laser as LaserState;
-  setLaserOn(!laser.on);
+  const next = !laser.on;
+  scheduleControl(() => setLaserOn(next));
 });
 
 activateBtn.addEventListener("pointerdown", (event) => {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   event.preventDefault();
-  const laser = car.userData.laser as LaserState;
-  if (!laser.on || keypad.armedDigit === null) return;
-  typeKeypadDigit(keypad.armedDigit);
+  scheduleControl(() => {
+    const laser = car.userData.laser as LaserState;
+    if (!laser.on || keypad.armedDigit === null) return;
+    typeKeypadDigit(keypad.armedDigit);
+  });
 });
 
 window.addEventListener("keydown", (event) => {
   if (event.repeat) return;
   if (event.key.toLowerCase() === "c") {
-    cycleCameraView();
+    scheduleControl(() => cycleCameraView());
   }
-  if (event.key.toLowerCase() === "f" && cameraMode === "ceiling") {
-    ceilingFollow = !ceilingFollow;
-    if (!ceilingFollow) {
-      const ptz = activePtz();
-      initFreeAimFromPoint(
-        ptz,
-        new THREE.Vector3(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z),
-      );
-      ptz.freeFov = ceilingCamera.fov;
-    }
-    refreshCeilingHud();
+  if (event.key.toLowerCase() === "f") {
+    scheduleControl(() => toggleFreeCam());
   }
   if (event.key.toLowerCase() === "l") {
     const laser = car.userData.laser as LaserState;
-    setLaserOn(!laser.on);
+    const next = !laser.on;
+    scheduleControl(() => setLaserOn(next));
   }
 });
 
 function animate() {
   const delta = Math.min(clock.getDelta(), 0.05);
   keypadTime = clock.elapsedTime;
+  flushControlQueue();
+  recordPtzSample(keypadTime);
   if (keypad.flashMessage && keypadTime >= keypad.flashUntil) {
     keypad.flashMessage = null;
     drawLcd();
