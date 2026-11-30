@@ -111,7 +111,8 @@ const VIEW_WIDTH = 1024;
 const VIEW_HEIGHT = 768;
 const VIEW_ASPECT = VIEW_WIDTH / VIEW_HEIGHT;
 
-const driverCamera = new THREE.PerspectiveCamera(69, VIEW_ASPECT, 0.05, 50);
+// Tiny near plane — robot is only inches across; 0.05m was clipping the roof probe
+const driverCamera = new THREE.PerspectiveCamera(69, VIEW_ASPECT, 0.001, 50);
 /**
  * Ceiling PTZ auto-zoom: keep the robot a constant on-screen size.
  * FOV is derived from distance so the robot's characteristic length
@@ -1079,8 +1080,9 @@ const MOVE_RAMP_TIME = 0.18;
 const moveRampRate = 1 / MOVE_RAMP_TIME;
 const carHalfLength = ROBOT_LENGTH / 2;
 const carHalfWidth = ROBOT_WIDTH / 2;
-const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT * 0.92, ROBOT_LENGTH * 0.05);
-const cameraLookLocal = new THREE.Vector3(0, ROBOT_HEIGHT * 0.85, 2);
+// Sit just above the roof probe so the shaft isn't inside the near clip volume
+const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT + 0.022, -ROBOT_LENGTH * 0.06);
+const cameraLookLocal = new THREE.Vector3(0, ROBOT_HEIGHT * 0.55, 2);
 const cameraWorldPos = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
 const ceilingLookTarget = new THREE.Vector3();
