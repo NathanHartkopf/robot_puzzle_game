@@ -232,7 +232,7 @@ canvas.viewport {
 }
 
 .ptz-up {
-  top: 16px;
+  top: max(12px, env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
 }
@@ -244,22 +244,21 @@ canvas.viewport {
 }
 
 .ptz-left {
-  left: 16px;
+  left: max(8px, env(safe-area-inset-left, 0px));
   top: 50%;
   transform: translateY(-50%);
 }
 
 .ptz-right {
-  right: 72px;
+  right: max(8px, env(safe-area-inset-right, 0px));
   top: 50%;
   transform: translateY(-50%);
 }
 
 .ptz-zoom {
   position: absolute;
-  right: 16px;
-  top: 50%;
-  transform: translateY(-50%);
+  right: max(8px, env(safe-area-inset-right, 0px));
+  top: calc(50% + 62px);
   display: flex;
   flex-direction: column;
   gap: 10px;

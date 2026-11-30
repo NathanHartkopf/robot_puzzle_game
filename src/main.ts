@@ -256,20 +256,14 @@ function updateFilmGrainStutter(delta: number) {
 
 const CAM_BAR_H = 48;
 const STAGE_PAD = 12;
-/** Screen margin reserved for PTZ edge controls (keeps them off the feed) */
-const PTZ_SCREEN_GUTTER = 64;
 
 function layoutViewport() {
   const shellBorder = 2;
-  const ptzOn = cameraMode === "ceiling";
-  const gutter = ptzOn ? PTZ_SCREEN_GUTTER : 0;
-  const availW = Math.max(
-    160,
-    window.innerWidth - STAGE_PAD * 2 - shellBorder - gutter * 2,
-  );
+  // Feed size stays the same in driver and PTZ — controls float on the screen
+  const availW = Math.max(160, window.innerWidth - STAGE_PAD * 2 - shellBorder);
   const availH = Math.max(
     120,
-    window.innerHeight - STAGE_PAD * 2 - CAM_BAR_H - shellBorder - gutter * 2,
+    window.innerHeight - STAGE_PAD * 2 - CAM_BAR_H - shellBorder,
   );
   const availAspect = availW / availH;
   let cssW: number;
