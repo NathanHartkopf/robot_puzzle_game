@@ -119,6 +119,7 @@ uniform vec3 uGravity;
 varying vec2 vUv;
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
+varying vec3 vViewDirTangent;
 varying float vLayer;
 
 void main() {
@@ -135,6 +136,14 @@ void main() {
   vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
   vWorldPos = worldPos.xyz;
   vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+  vec3 worldTangent = normalize(mat3(modelMatrix) * vec3(1.0, 0.0, 0.0));
+  vec3 worldBitangent = normalize(cross(vWorldNormal, worldTangent));
+  vec3 viewDir = normalize(cameraPosition - worldPos.xyz);
+  vViewDirTangent = vec3(
+    dot(viewDir, worldTangent),
+    dot(viewDir, worldBitangent),
+    dot(viewDir, vWorldNormal)
+  );
 
   gl_Position = projectionMatrix * viewMatrix * worldPos;
 }
@@ -147,6 +156,7 @@ uniform sampler2D uFurMask;
 uniform sampler2D uPattern;
 uniform float uLayer;
 uniform float uDensity;
+uniform float uParallaxScale;
 uniform vec3 uRootColor;
 uniform vec3 uTipColor;
 uniform vec3 uLightDir;
@@ -157,15 +167,55 @@ uniform float uOcclusion;
 varying vec2 vUv;
 varying vec3 vWorldNormal;
 varying vec3 vWorldPos;
+varying vec3 vViewDirTangent;
 varying float vLayer;
 
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+float pileHeight(vec2 uv) {
+  return texture2D(uFurMask, uv * uDensity).r;
+}
+
+vec2 parallaxOcclusionUv(vec2 baseUv, vec3 viewDirTangent) {
+  vec3 viewDir = normalize(viewDirTangent);
+  float facing = clamp(abs(viewDir.z), 0.0, 1.0);
+  float layers = mix(28.0, 12.0, facing);
+  float layerDepth = 1.0 / layers;
+  float currentDepth = 0.0;
+
+  // Physical pile height expressed in rug UV units. Fade toward shell tips,
+  // where geometry displacement already supplies most of the silhouette.
+  float shellScale = uParallaxScale * mix(1.0, 0.25, vLayer);
+  vec2 ray = viewDir.xy / max(abs(viewDir.z), 0.16);
+  vec2 deltaUv = ray * shellScale / layers;
+  vec2 currentUv = baseUv;
+  float currentHeight = pileHeight(currentUv);
+
+  for (int i = 0; i < 32; i++) {
+    if (currentDepth >= currentHeight) break;
+    currentUv -= deltaUv;
+    currentHeight = pileHeight(currentUv);
+    currentDepth += layerDepth;
+  }
+
+  // Interpolate between the final two samples to avoid visible layer bands.
+  vec2 previousUv = currentUv + deltaUv;
+  float afterDepth = currentHeight - currentDepth;
+  float previousHeight = pileHeight(previousUv);
+  float beforeDepth = previousHeight - currentDepth + layerDepth;
+  float denominator = afterDepth - beforeDepth;
+  if (abs(denominator) < 0.0001) denominator = -0.0001;
+  float weight = clamp(
+    afterDepth / denominator,
+    0.0,
+    1.0
+  );
+  return mix(currentUv, previousUv, weight);
 }
 
 void main() {
+  vec2 pomUv = parallaxOcclusionUv(vUv, vViewDirTangent);
+
   // High-frequency strand mask (tiled)
-  vec2 furUv = vUv * uDensity;
+  vec2 furUv = pomUv * uDensity;
   float mask = texture2D(uFurMask, furUv).r;
 
   // Dense roots and progressively sparse, defined tips.
@@ -175,7 +225,7 @@ void main() {
   // Preserve a small soft edge without alpha-blending shells into haze.
   float strand = smoothstep(threshold, threshold + 0.10, mask);
 
-  vec3 pattern = texture2D(uPattern, vUv).rgb;
+  vec3 pattern = texture2D(uPattern, pomUv).rgb;
   vec3 baseCol = mix(uRootColor, uTipColor, pow(vLayer, 0.85));
   baseCol *= pattern;
 
@@ -222,6 +272,8 @@ function createFurShellMaterial(
       uFurMask: { value: furMask },
       uPattern: { value: pattern },
       uDensity: { value: FUR_DENSITY },
+      // 0.7" pile / 12' rug ≈ 0.0049 in normalized texture space.
+      uParallaxScale: { value: 0.0049 },
       uRootColor: { value: new THREE.Color(0x858482) },
       uTipColor: { value: new THREE.Color(0xe8e6e1) },
       uLightDir: { value: new THREE.Vector3(0.35, 0.9, 0.25).normalize() },
@@ -292,6 +344,8 @@ export function createAreaRugNearStairs(zMin: number): THREE.Group {
       );
       mat.uniforms.uFurLength.value = FUR_LENGTH * 1.4;
       mat.uniforms.uDensity.value = FUR_DENSITY * 1.15;
+      // Fringe fins already provide a physical silhouette; POM belongs on pile.
+      mat.uniforms.uParallaxScale.value = 0;
       materials.push(mat);
       const fin = new THREE.Mesh(fringeGeo, mat);
       fin.position.set(
