@@ -2,6 +2,7 @@ import "./style.css";
 import * as THREE from "three";
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
+import { createAreaRugNearStairs } from "./areaRug";
 import {
   createBlackMatteMaterial,
   createPaintedWallMaterial,
@@ -683,6 +684,9 @@ function createRoom(): THREE.Group {
   floor.position.z = ROOM_CENTER_Z;
   floor.receiveShadow = true;
   room.add(floor);
+
+  // 12×12 area rug near the stairs (stair-end short wall bay)
+  room.add(createAreaRugNearStairs(Z_MIN));
 
   // Short walls — door-end fixed; opposite wall pushed out 7'
   addRoomWall(room, wallMat, blackWallMat, ROOM_WIDTH, WALL_THICKNESS, 0, Z_MAX);
