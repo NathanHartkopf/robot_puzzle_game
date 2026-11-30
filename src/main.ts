@@ -916,7 +916,7 @@ function createLaserKeypad(parent: THREE.Group) {
     mesh.name = `keypadBtn${digit}`;
     group.add(mesh);
 
-    // Number label on the button face
+    // Number label on the room-facing face (child of button so laser hits resolve to the digit)
     const labelCanvas = document.createElement("canvas");
     labelCanvas.width = 64;
     labelCanvas.height = 64;
@@ -934,9 +934,12 @@ function createLaserKeypad(parent: THREE.Group) {
       new THREE.PlaneGeometry(btnW * 0.7, btnH * 0.7),
       new THREE.MeshBasicMaterial({ map: labelTex, transparent: true }),
     );
-    label.position.set(x, y, faceZ - btnD / 2 - 0.001);
-    label.lookAt(x, y, faceZ - 1); // face into the room
-    group.add(label);
+    // Box local -Z faces into the room; sit just in front of that face
+    label.position.set(0, 0, -btnD / 2 - 0.001);
+    label.rotation.y = Math.PI; // plane default +Z → aim into the room
+    label.userData.keypadDigit = digit;
+    label.name = `keypadLabel${digit}`;
+    mesh.add(label);
 
     buttons.push({ mesh, mat, digit });
   }
@@ -2329,7 +2332,8 @@ function updateKeypadFromHit(hitObject: THREE.Object3D | null) {
 
   for (const btn of keypad.buttons) {
     const lit = digit === btn.digit;
-    btn.mat.emissiveIntensity = lit ? 2.8 : 0;
+    // Bright enough to read clearly under the dim scene lighting
+    btn.mat.emissiveIntensity = lit ? 4.5 : 0;
   }
 
   // Laser only aims/highlights — pressing happens via Activate
@@ -2353,22 +2357,32 @@ function updateLaser() {
   laserHitPoint.copy(laserOriginWorld).addScaledVector(laserDirWorld, length);
   let hitObject: THREE.Object3D | null = null;
 
+  // Prefer keypad digits if any hit in the beam path is a button/label,
+  // even when the wall/baseboard ranks slightly nearer at grazing angles.
+  let keypadHit: THREE.Intersection | null = null;
+  let firstSolid: THREE.Intersection | null = null;
   for (const hit of hits) {
-    // Ignore the robot and the laser meshes themselves
     let obj: THREE.Object3D | null = hit.object;
     let skip = false;
+    let isKeypad = false;
     while (obj) {
       if (obj === car) {
         skip = true;
         break;
       }
+      if (typeof obj.userData.keypadDigit === "number") isKeypad = true;
       obj = obj.parent;
     }
     if (skip) continue;
-    length = hit.distance;
-    laserHitPoint.copy(hit.point);
-    hitObject = hit.object;
-    break;
+    if (isKeypad && !keypadHit) keypadHit = hit;
+    if (!firstSolid) firstSolid = hit;
+    if (keypadHit && firstSolid) break;
+  }
+  const chosen = keypadHit ?? firstSolid;
+  if (chosen) {
+    length = chosen.distance;
+    laserHitPoint.copy(chosen.point);
+    hitObject = chosen.object;
   }
 
   laser.beam.position.set(
