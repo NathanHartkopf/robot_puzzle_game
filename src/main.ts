@@ -874,8 +874,8 @@ const input = {
   right: false,
 };
 
-const driveSpeed = 0.9;
-const turnSpeed = 2.6;
+const driveSpeed = 0.45;
+const turnSpeed = 1.3;
 const carHalfLength = ROBOT_LENGTH / 2;
 const carHalfWidth = ROBOT_WIDTH / 2;
 const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT * 0.92, ROBOT_LENGTH * 0.05);
