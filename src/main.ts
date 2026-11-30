@@ -141,8 +141,33 @@ const fpvComposer = new EffectComposer(renderer);
 fpvComposer.setPixelRatio(1);
 fpvComposer.setSize(VIEW_WIDTH, VIEW_HEIGHT);
 fpvComposer.addPass(new RenderPass(scene, driverCamera));
-fpvComposer.addPass(new FilmPass(1.26, false));
+const GRAIN_BASE = 1.26;
+const filmPass = new FilmPass(GRAIN_BASE, false);
+fpvComposer.addPass(filmPass);
 fpvComposer.addPass(new OutputPass());
+
+let grainStutterHold = 0;
+let grainStutterValue = GRAIN_BASE;
+
+function updateFilmGrainStutter(delta: number) {
+  grainStutterHold -= delta;
+  if (grainStutterHold <= 0) {
+    // Brief holds: usually near base, occasional hard dips/spikes
+    const roll = Math.random();
+    if (roll < 0.08) {
+      grainStutterValue = GRAIN_BASE * (0.15 + Math.random() * 0.35); // drop-out
+      grainStutterHold = 0.03 + Math.random() * 0.07;
+    } else if (roll < 0.16) {
+      grainStutterValue = GRAIN_BASE * (1.35 + Math.random() * 0.9); // spike
+      grainStutterHold = 0.02 + Math.random() * 0.05;
+    } else {
+      grainStutterValue = GRAIN_BASE * (0.85 + Math.random() * 0.3);
+      grainStutterHold = 0.04 + Math.random() * 0.12;
+    }
+  }
+  (filmPass.uniforms as { intensity: { value: number } }).intensity.value =
+    grainStutterValue;
+}
 
 function layoutViewport() {
   const winW = window.innerWidth;
@@ -1318,6 +1343,7 @@ function animate() {
   updateCar(delta);
   updateCamera();
   if (cameraMode === "driver") {
+    updateFilmGrainStutter(delta);
     fpvComposer.render(delta);
   } else {
     renderer.render(scene, ceilingCamera);
