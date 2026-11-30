@@ -173,7 +173,34 @@ function addWall(
   parent.add(wall);
 }
 
-function createDoorOpening(parent: THREE.Group, wallMat: THREE.Material) {
+/** Wall from y=0 to CEILING_TOP: cream below light plane, black above. */
+function addRoomWall(
+  parent: THREE.Group,
+  lowerMat: THREE.Material,
+  upperMat: THREE.Material,
+  w: number,
+  d: number,
+  x: number,
+  z: number,
+  top = CEILING_TOP,
+  bottom = 0,
+) {
+  const split = THREE.MathUtils.clamp(ROOM_HEIGHT, bottom, top);
+  const lowerH = split - bottom;
+  const upperH = top - split;
+  if (lowerH > 0.001) {
+    addWall(parent, lowerMat, w, lowerH, d, x, bottom + lowerH / 2, z);
+  }
+  if (upperH > 0.001) {
+    addWall(parent, upperMat, w, upperH, d, x, split + upperH / 2, z);
+  }
+}
+
+function createDoorOpening(
+  parent: THREE.Group,
+  wallMat: THREE.Material,
+  blackMat: THREE.Material,
+) {
   const trimMat = new THREE.MeshStandardMaterial({
     color: 0xe8e0d4,
     roughness: 0.72,
@@ -208,14 +235,13 @@ function createDoorOpening(parent: THREE.Group, wallMat: THREE.Material) {
   );
 
   // Outer side wall (corner / -Z), extends the short-wall line outward
-  addWall(
+  addRoomWall(
     parent,
     wallMat,
+    blackMat,
     DOOR_DEPTH,
-    CEILING_TOP,
     WALL_THICKNESS,
     -HALF_W - DOOR_DEPTH / 2,
-    CEILING_TOP / 2,
     DOOR_Z0,
   );
 
@@ -278,6 +304,12 @@ function createRoom(): THREE.Group {
     metalness: 0.01,
     side: THREE.DoubleSide,
   });
+  const blackWallMat = new THREE.MeshStandardMaterial({
+    color: 0x0a0a0a,
+    roughness: 0.96,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
 
   const floorGeo = new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_LENGTH, 1, 1);
   floorGeo.setAttribute(
@@ -293,38 +325,38 @@ function createRoom(): THREE.Group {
   floor.receiveShadow = true;
   room.add(floor);
 
-  // Short walls (full) — door sits on the long wall against this corner
-  addWall(room, wallMat, ROOM_WIDTH, CEILING_TOP, WALL_THICKNESS, 0, CEILING_TOP / 2, HALF_L);
-  addWall(room, wallMat, ROOM_WIDTH, CEILING_TOP, WALL_THICKNESS, 0, CEILING_TOP / 2, -HALF_L);
+  // Short walls — door sits on the long wall against this corner
+  addRoomWall(room, wallMat, blackWallMat, ROOM_WIDTH, WALL_THICKNESS, 0, HALF_L);
+  addRoomWall(room, wallMat, blackWallMat, ROOM_WIDTH, WALL_THICKNESS, 0, -HALF_L);
 
-  // +X long wall (full)
-  addWall(room, wallMat, WALL_THICKNESS, CEILING_TOP, ROOM_LENGTH, HALF_W, CEILING_TOP / 2, 0);
+  // +X long wall
+  addRoomWall(room, wallMat, blackWallMat, WALL_THICKNESS, ROOM_LENGTH, HALF_W, 0);
 
   // -X long wall with door cutout at -Z corner
   const longRemain = ROOM_LENGTH - DOOR_WIDTH;
-  addWall(
+  addRoomWall(
     room,
     wallMat,
+    blackWallMat,
     WALL_THICKNESS,
-    CEILING_TOP,
     longRemain,
     -HALF_W,
-    CEILING_TOP / 2,
     DOOR_Z1 + longRemain / 2,
   );
-  // Header above the 6'9" opening
-  addWall(
+  // Header above the 6'9" opening (cream to light plane, black above)
+  addRoomWall(
     room,
     wallMat,
+    blackWallMat,
     WALL_THICKNESS,
-    CEILING_TOP - DOOR_HEIGHT,
     DOOR_WIDTH,
     -HALF_W,
-    DOOR_HEIGHT + (CEILING_TOP - DOOR_HEIGHT) / 2,
     DOOR_Z0 + DOOR_WIDTH / 2,
+    CEILING_TOP,
+    DOOR_HEIGHT,
   );
 
-  createDoorOpening(room, wallMat);
+  createDoorOpening(room, wallMat, blackWallMat);
   createRafterCeiling(room);
   createCeilingDiscLights(room);
 
