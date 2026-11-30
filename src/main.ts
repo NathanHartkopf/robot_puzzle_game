@@ -40,6 +40,18 @@ const DOOR_Z0 = Z_MIN;
 const DOOR_Z1 = Z_MIN + DOOR_WIDTH;
 const DOOR_X0 = -HALF_W - DOOR_DEPTH;
 
+/** Second opening on the same long wall: 8'6" past the doorway, 7' wide, 6'5" deep */
+const OPEN2_GAP = 8 * FT + 6 * IN;
+const OPEN2_WIDTH = 7 * FT;
+const OPEN2_DEPTH = 6 * FT + 5 * IN;
+const OPEN2_HEIGHT = DOOR_HEIGHT;
+const OPEN2_Z0 = DOOR_Z1 + OPEN2_GAP;
+const OPEN2_Z1 = OPEN2_Z0 + OPEN2_WIDTH;
+const OPEN2_X0 = -HALF_W - OPEN2_DEPTH;
+
+const BASEBOARD_HEIGHT = 5.25 * IN;
+const BASEBOARD_DEPTH = 0.75 * IN;
+
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
 const hud = document.createElement("div");
@@ -277,102 +289,161 @@ function addRoomWall(
   }
 }
 
-function createDoorOpening(
-  parent: THREE.Group,
-  wallMat: THREE.Material,
-  blackMat: THREE.Material,
-) {
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: 0xe8e0d4,
-    roughness: 0.72,
-    metalness: 0.02,
-  });
-  const exteriorMat = new THREE.MeshStandardMaterial({
-    color: 0x1a1a1a,
-    roughness: 0.95,
+function createWhiteTrimMaterial(): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    roughness: 0.42,
     metalness: 0.0,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.25,
+    envMapIntensity: 0.55,
   });
+}
 
-  // Vestibule floor (continues LVP into the 4' deep opening)
-  const doorFloor = new THREE.Mesh(
-    new THREE.PlaneGeometry(DOOR_DEPTH, DOOR_WIDTH),
-    createWarmLvpFloorMaterial(DOOR_DEPTH, DOOR_WIDTH),
-  );
-  doorFloor.rotation.x = -Math.PI / 2;
-  doorFloor.position.set(-HALF_W - DOOR_DEPTH / 2, 0.001, DOOR_Z0 + DOOR_WIDTH / 2);
-  doorFloor.receiveShadow = true;
-  parent.add(doorFloor);
-
-  // Side wall of vestibule (interior jamb along +Z of opening)
-  addWall(
-    parent,
-    wallMat,
-    DOOR_DEPTH,
-    DOOR_HEIGHT,
-    WALL_THICKNESS,
-    -HALF_W - DOOR_DEPTH / 2,
-    DOOR_HEIGHT / 2,
-    DOOR_Z1,
-  );
-
-  // Outer side wall (corner / -Z), extends the short-wall line outward
-  addRoomWall(
+function createWallOpening(options: {
+  parent: THREE.Group;
+  wallMat: THREE.Material;
+  blackMat: THREE.Material;
+  trimMat: THREE.Material;
+  exteriorMat: THREE.Material;
+  z0: number;
+  z1: number;
+  depth: number;
+  height: number;
+  cornerSide?: boolean;
+}) {
+  const {
     parent,
     wallMat,
     blackMat,
-    DOOR_DEPTH,
-    WALL_THICKNESS,
-    -HALF_W - DOOR_DEPTH / 2,
-    DOOR_Z0,
-  );
+    trimMat,
+    exteriorMat,
+    z0,
+    z1,
+    depth,
+    height,
+    cornerSide = false,
+  } = options;
+  const width = z1 - z0;
+  const xCenter = -HALF_W - depth / 2;
+  const zCenter = z0 + width / 2;
+  const xEnd = -HALF_W - depth;
 
-  // Vestibule ceiling / soffit at 6'9"
+  const openingFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(depth, width),
+    createWarmLvpFloorMaterial(depth, width),
+  );
+  openingFloor.rotation.x = -Math.PI / 2;
+  openingFloor.position.set(xCenter, 0.001, zCenter);
+  openingFloor.receiveShadow = true;
+  parent.add(openingFloor);
+
+  // +Z jamb wall
+  addWall(parent, wallMat, depth, height, WALL_THICKNESS, xCenter, height / 2, z1);
+
+  // -Z jamb / corner wall
+  if (cornerSide) {
+    addRoomWall(parent, wallMat, blackMat, depth, WALL_THICKNESS, xCenter, z0);
+  } else {
+    addWall(parent, wallMat, depth, height, WALL_THICKNESS, xCenter, height / 2, z0);
+  }
+
+  // Soffit
   addWall(
     parent,
     wallMat,
-    DOOR_DEPTH,
+    depth,
     WALL_THICKNESS,
-    DOOR_WIDTH,
-    -HALF_W - DOOR_DEPTH / 2,
-    DOOR_HEIGHT + WALL_THICKNESS / 2,
-    DOOR_Z0 + DOOR_WIDTH / 2,
+    width,
+    xCenter,
+    height + WALL_THICKNESS / 2,
+    zCenter,
   );
 
-  // Dark end wall at the far side of the 4' opening
-  addWall(
-    parent,
-    exteriorMat,
-    WALL_THICKNESS,
-    DOOR_HEIGHT,
-    DOOR_WIDTH,
-    DOOR_X0,
-    DOOR_HEIGHT / 2,
-    DOOR_Z0 + DOOR_WIDTH / 2,
-  );
+  // Dark end wall
+  addWall(parent, exteriorMat, WALL_THICKNESS, height, width, xEnd, height / 2, zCenter);
 
-  // Simple casing trim around the room-side opening
+  // Room-side casing
   const trimDepth = 0.03;
   const trimThick = 0.04;
-  addWall(
-    parent,
-    trimMat,
-    trimDepth,
-    DOOR_HEIGHT,
-    trimThick,
-    -HALF_W + trimDepth / 2,
-    DOOR_HEIGHT / 2,
-    DOOR_Z1,
-  );
+  addWall(parent, trimMat, trimDepth, height, trimThick, -HALF_W + trimDepth / 2, height / 2, z1);
+  addWall(parent, trimMat, trimDepth, height, trimThick, -HALF_W + trimDepth / 2, height / 2, z0);
   addWall(
     parent,
     trimMat,
     trimDepth,
     trimThick,
-    DOOR_WIDTH + trimThick,
+    width + trimThick * 2,
     -HALF_W + trimDepth / 2,
-    DOOR_HEIGHT,
-    DOOR_Z0 + DOOR_WIDTH / 2,
+    height,
+    zCenter,
   );
+
+  // Baseboard along vestibule side walls
+  addWall(
+    parent,
+    trimMat,
+    depth,
+    BASEBOARD_HEIGHT,
+    BASEBOARD_DEPTH,
+    xCenter,
+    BASEBOARD_HEIGHT / 2,
+    z1 - WALL_THICKNESS / 2 - BASEBOARD_DEPTH / 2,
+  );
+  if (!cornerSide) {
+    addWall(
+      parent,
+      trimMat,
+      depth,
+      BASEBOARD_HEIGHT,
+      BASEBOARD_DEPTH,
+      xCenter,
+      BASEBOARD_HEIGHT / 2,
+      z0 + WALL_THICKNESS / 2 + BASEBOARD_DEPTH / 2,
+    );
+  }
+}
+
+function createBaseboards(parent: THREE.Group, trimMat: THREE.Material) {
+  const h = BASEBOARD_HEIGHT;
+  const d = BASEBOARD_DEPTH;
+  const y = h / 2;
+
+  // Short walls
+  addWall(parent, trimMat, ROOM_WIDTH, h, d, 0, y, Z_MAX - WALL_THICKNESS / 2 - d / 2);
+  addWall(parent, trimMat, ROOM_WIDTH, h, d, 0, y, Z_MIN + WALL_THICKNESS / 2 + d / 2);
+
+  // +X long wall (full)
+  addWall(
+    parent,
+    trimMat,
+    d,
+    h,
+    ROOM_LENGTH,
+    HALF_W - WALL_THICKNESS / 2 - d / 2,
+    y,
+    ROOM_CENTER_Z,
+  );
+
+  // -X long wall segments between openings
+  const segments: Array<[number, number]> = [
+    [DOOR_Z1, OPEN2_Z0],
+    [OPEN2_Z1, Z_MAX],
+  ];
+  for (const [z0, z1] of segments) {
+    const len = z1 - z0;
+    if (len <= 0.01) continue;
+    addWall(
+      parent,
+      trimMat,
+      d,
+      h,
+      len,
+      -HALF_W + WALL_THICKNESS / 2 + d / 2,
+      y,
+      z0 + len / 2,
+    );
+  }
 }
 
 function createRoom(): THREE.Group {
@@ -382,6 +453,12 @@ function createRoom(): THREE.Group {
   const wallMat = createPaintedWallMaterial(0xf3eee6);
   const blackWallMat = createBlackMatteMaterial();
   blackWallMat.side = THREE.DoubleSide;
+  const trimMat = createWhiteTrimMaterial();
+  const exteriorMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1a1a,
+    roughness: 0.95,
+    metalness: 0.0,
+  });
 
   const floorGeo = new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_LENGTH, 1, 1);
   floorGeo.setAttribute(
@@ -413,18 +490,30 @@ function createRoom(): THREE.Group {
     ROOM_CENTER_Z,
   );
 
-  // -X long wall with door cutout at -Z corner
-  const longRemain = Z_MAX - DOOR_Z1;
+  // -X long wall: door | 8'6" wall | 7' opening | remainder
   addRoomWall(
     room,
     wallMat,
     blackWallMat,
     WALL_THICKNESS,
-    longRemain,
+    OPEN2_GAP,
     -HALF_W,
-    DOOR_Z1 + longRemain / 2,
+    DOOR_Z1 + OPEN2_GAP / 2,
   );
-  // Header above the 6'9" opening (cream to light plane, black above)
+  const longRemain = Z_MAX - OPEN2_Z1;
+  if (longRemain > 0.01) {
+    addRoomWall(
+      room,
+      wallMat,
+      blackWallMat,
+      WALL_THICKNESS,
+      longRemain,
+      -HALF_W,
+      OPEN2_Z1 + longRemain / 2,
+    );
+  }
+
+  // Headers above both openings
   addRoomWall(
     room,
     wallMat,
@@ -436,8 +525,44 @@ function createRoom(): THREE.Group {
     CEILING_TOP,
     DOOR_HEIGHT,
   );
+  addRoomWall(
+    room,
+    wallMat,
+    blackWallMat,
+    WALL_THICKNESS,
+    OPEN2_WIDTH,
+    -HALF_W,
+    OPEN2_Z0 + OPEN2_WIDTH / 2,
+    CEILING_TOP,
+    OPEN2_HEIGHT,
+  );
 
-  createDoorOpening(room, wallMat, blackWallMat);
+  createWallOpening({
+    parent: room,
+    wallMat,
+    blackMat: blackWallMat,
+    trimMat,
+    exteriorMat,
+    z0: DOOR_Z0,
+    z1: DOOR_Z1,
+    depth: DOOR_DEPTH,
+    height: DOOR_HEIGHT,
+    cornerSide: true,
+  });
+
+  createWallOpening({
+    parent: room,
+    wallMat,
+    blackMat: blackWallMat,
+    trimMat,
+    exteriorMat,
+    z0: OPEN2_Z0,
+    z1: OPEN2_Z1,
+    depth: OPEN2_DEPTH,
+    height: OPEN2_HEIGHT,
+  });
+
+  createBaseboards(room, trimMat);
   createRafterCeiling(room);
   createCeilingDiscLights(room);
 
@@ -700,22 +825,35 @@ function updateCar(delta: number) {
   const minZ = Z_MIN + carHalfLength + WALL_THICKNESS * 0.5;
   const maxZ = Z_MAX - carHalfLength - WALL_THICKNESS * 0.5;
   const doorMargin = Math.max(carHalfWidth, carHalfLength);
+
   const inDoorLane =
     car.position.z >= DOOR_Z0 + doorMargin && car.position.z <= DOOR_Z1 - doorMargin;
+  const inOpen2Lane =
+    car.position.z >= OPEN2_Z0 + doorMargin && car.position.z <= OPEN2_Z1 - doorMargin;
 
-  const minX = inDoorLane
-    ? DOOR_X0 + doorMargin
-    : -maxX;
+  let minX = -maxX;
+  if (inDoorLane) minX = DOOR_X0 + doorMargin;
+  else if (inOpen2Lane) minX = OPEN2_X0 + doorMargin;
 
   car.position.x = THREE.MathUtils.clamp(car.position.x, minX, maxX);
   car.position.z = THREE.MathUtils.clamp(car.position.z, minZ, maxZ);
 
   if (car.position.x < -HALF_W) {
-    car.position.z = THREE.MathUtils.clamp(
-      car.position.z,
-      DOOR_Z0 + doorMargin,
-      DOOR_Z1 - doorMargin,
-    );
+    if (inDoorLane || (car.position.z >= DOOR_Z0 && car.position.z <= DOOR_Z1)) {
+      car.position.z = THREE.MathUtils.clamp(
+        car.position.z,
+        DOOR_Z0 + doorMargin,
+        DOOR_Z1 - doorMargin,
+      );
+      car.position.x = THREE.MathUtils.clamp(car.position.x, DOOR_X0 + doorMargin, maxX);
+    } else {
+      car.position.z = THREE.MathUtils.clamp(
+        car.position.z,
+        OPEN2_Z0 + doorMargin,
+        OPEN2_Z1 - doorMargin,
+      );
+      car.position.x = THREE.MathUtils.clamp(car.position.x, OPEN2_X0 + doorMargin, maxX);
+    }
   }
 }
 
