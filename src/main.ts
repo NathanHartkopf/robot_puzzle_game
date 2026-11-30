@@ -963,6 +963,11 @@ const input = {
 
 const driveSpeed = 0.45;
 const turnSpeed = 1.3;
+/** Delayed control application (seconds) */
+const INPUT_LAG = 0.5;
+/** Short ease onto / off of full speed (seconds to ramp 0→1) */
+const MOVE_RAMP_TIME = 0.18;
+const moveRampRate = 1 / MOVE_RAMP_TIME;
 const carHalfLength = ROBOT_LENGTH / 2;
 const carHalfWidth = ROBOT_WIDTH / 2;
 const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT * 0.92, ROBOT_LENGTH * 0.05);
@@ -1102,17 +1107,79 @@ window.addEventListener("resize", () => {
 
 const clock = new THREE.Clock();
 
+type InputSnapshot = {
+  t: number;
+  forward: boolean;
+  backward: boolean;
+  left: boolean;
+  right: boolean;
+};
+
+const inputHistory: InputSnapshot[] = [];
+let driveAxis = 0;
+let turnAxis = 0;
+
+function recordInputSample(elapsed: number) {
+  inputHistory.push({
+    t: elapsed,
+    forward: input.forward,
+    backward: input.backward,
+    left: input.left,
+    right: input.right,
+  });
+  const pruneBefore = elapsed - INPUT_LAG - 0.25;
+  while (inputHistory.length > 1 && inputHistory[0].t < pruneBefore) {
+    inputHistory.shift();
+  }
+}
+
+function getLaggedInput(elapsed: number): Omit<InputSnapshot, "t"> {
+  const target = elapsed - INPUT_LAG;
+  if (inputHistory.length === 0 || inputHistory[0].t > target) {
+    return { forward: false, backward: false, left: false, right: false };
+  }
+  let sample = inputHistory[0];
+  for (let i = 1; i < inputHistory.length; i++) {
+    if (inputHistory[i].t <= target) sample = inputHistory[i];
+    else break;
+  }
+  return {
+    forward: sample.forward,
+    backward: sample.backward,
+    left: sample.left,
+    right: sample.right,
+  };
+}
+
+function approachAxis(current: number, target: number, delta: number): number {
+  if (current < target) return Math.min(target, current + moveRampRate * delta);
+  if (current > target) return Math.max(target, current - moveRampRate * delta);
+  return target;
+}
+
 function updateCar(delta: number) {
-  if (input.left) car.rotation.y += turnSpeed * delta;
-  if (input.right) car.rotation.y -= turnSpeed * delta;
+  const elapsed = clock.elapsedTime;
+  recordInputSample(elapsed);
+  const lagged = getLaggedInput(elapsed);
 
-  let move = 0;
-  if (input.forward) move += 1;
-  if (input.backward) move -= 1;
+  let moveTarget = 0;
+  if (lagged.forward) moveTarget += 1;
+  if (lagged.backward) moveTarget -= 1;
 
-  if (move !== 0) {
+  let turnTarget = 0;
+  if (lagged.left) turnTarget += 1;
+  if (lagged.right) turnTarget -= 1;
+
+  driveAxis = approachAxis(driveAxis, moveTarget, delta);
+  turnAxis = approachAxis(turnAxis, turnTarget, delta);
+
+  if (Math.abs(turnAxis) > 1e-4) {
+    car.rotation.y += turnAxis * turnSpeed * delta;
+  }
+
+  if (Math.abs(driveAxis) > 1e-4) {
     const direction = new THREE.Vector3(0, 0, 1).applyQuaternion(car.quaternion);
-    car.position.addScaledVector(direction, move * driveSpeed * delta);
+    car.position.addScaledVector(direction, driveAxis * driveSpeed * delta);
   }
 
   const maxX = HALF_W - carHalfWidth - WALL_THICKNESS * 0.5;
