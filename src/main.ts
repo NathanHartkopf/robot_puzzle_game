@@ -150,9 +150,19 @@ driverCamera.layers.disable(1); // hide roof laser hardware in FPV
  * subtends CEILING_CAM_SCREEN_FRAC of the vertical view.
  */
 const CEILING_CAM_SCREEN_FRAC = 0.14;
-const CEILING_CAM_FOV_MIN = 8;
-const CEILING_CAM_FOV_MAX = 55;
-const ceilingCamera = new THREE.PerspectiveCamera(35, VIEW_ASPECT, 0.15, 60);
+/** Wide / 1× optical FOV for the PTZ lenses */
+const CEILING_CAM_FOV_WIDE = 90;
+/** Maximum optical zoom factor */
+const CEILING_CAM_ZOOM_MAX = 35;
+/** Narrow FOV at full zoom: 90° / 35× */
+const CEILING_CAM_FOV_MIN = CEILING_CAM_FOV_WIDE / CEILING_CAM_ZOOM_MAX;
+const CEILING_CAM_FOV_MAX = CEILING_CAM_FOV_WIDE;
+const ceilingCamera = new THREE.PerspectiveCamera(
+  CEILING_CAM_FOV_WIDE,
+  VIEW_ASPECT,
+  0.15,
+  60,
+);
 ceilingCamera.layers.enable(0);
 ceilingCamera.layers.enable(1); // show roof laser from ceiling cam
 
@@ -1291,7 +1301,7 @@ function makePtz(name: string, mount: THREE.Vector3): PtzUnit {
     mount,
     rig,
     freeLookTarget: new THREE.Vector3(0, ROBOT_HEIGHT * 0.55, ROOM_CENTER_Z),
-    freeFov: 35,
+    freeFov: CEILING_CAM_FOV_WIDE,
   };
 }
 
@@ -1311,7 +1321,17 @@ const ptzPadHeld: Record<PtzPadAction, Set<number>> = {
 };
 
 const PTZ_PAN_SPEED = 2.8;
-const PTZ_ZOOM_SPEED = 28;
+/** Zoom factor units per second (optical ×) */
+const PTZ_ZOOM_SPEED = 10;
+
+function fovToZoom(fov: number): number {
+  return CEILING_CAM_FOV_WIDE / Math.max(fov, CEILING_CAM_FOV_MIN);
+}
+
+function zoomToFov(zoom: number): number {
+  const z = THREE.MathUtils.clamp(zoom, 1, CEILING_CAM_ZOOM_MAX);
+  return CEILING_CAM_FOV_WIDE / z;
+}
 
 const input = {
   forward: false,
@@ -1656,11 +1676,11 @@ function updateFreePtz(delta: number) {
       Z_MAX - 0.4,
     );
   }
-  if (ptzPadHeld.zoomin.size) {
-    ptz.freeFov = Math.max(CEILING_CAM_FOV_MIN, ptz.freeFov - PTZ_ZOOM_SPEED * delta);
-  }
-  if (ptzPadHeld.zoomout.size) {
-    ptz.freeFov = Math.min(CEILING_CAM_FOV_MAX, ptz.freeFov + PTZ_ZOOM_SPEED * delta);
+  if (ptzPadHeld.zoomin.size || ptzPadHeld.zoomout.size) {
+    let zoom = fovToZoom(ptz.freeFov);
+    if (ptzPadHeld.zoomin.size) zoom += PTZ_ZOOM_SPEED * delta;
+    if (ptzPadHeld.zoomout.size) zoom -= PTZ_ZOOM_SPEED * delta;
+    ptz.freeFov = zoomToFov(zoom);
   }
 }
 
@@ -1707,12 +1727,17 @@ function updateCamera(delta = 0) {
   }
   ceilingCamera.updateProjectionMatrix();
   ceilingCamera.lookAt(look);
+
+  const zoom = fovToZoom(ceilingCamera.fov);
+  const followLabel = ceilingFollow ? "tracking" : "free";
+  hud.textContent = `${ptz.name} · ${followLabel} · ${zoom.toFixed(1)}×`;
 }
 
 function refreshCeilingHud() {
   const ptz = activePtz();
   const followLabel = ceilingFollow ? "tracking" : "free";
-  hud.textContent = `${ptz.name} · ${followLabel}`;
+  const zoom = fovToZoom(ceilingFollow ? ceilingCamera.fov : ptz.freeFov);
+  hud.textContent = `${ptz.name} · ${followLabel} · ${zoom.toFixed(1)}× (90° / 35×)`;
   freeCamToggle.hidden = false;
   freeCamToggle.textContent = ceilingFollow ? "Free Cam" : "Follow Car";
   freeCamToggle.classList.toggle("is-free", !ceilingFollow);
