@@ -111,8 +111,11 @@ const VIEW_WIDTH = 1024;
 const VIEW_HEIGHT = 768;
 const VIEW_ASPECT = VIEW_WIDTH / VIEW_HEIGHT;
 
-// Tiny near plane — robot is only inches across; 0.05m was clipping the roof laser
+// Tiny near plane — robot is only inches across
 const driverCamera = new THREE.PerspectiveCamera(69, VIEW_ASPECT, 0.001, 50);
+driverCamera.layers.enable(0);
+driverCamera.layers.disable(1); // hide roof laser hardware in FPV
+
 /**
  * Ceiling PTZ auto-zoom: keep the robot a constant on-screen size.
  * FOV is derived from distance so the robot's characteristic length
@@ -122,6 +125,8 @@ const CEILING_CAM_SCREEN_FRAC = 0.14;
 const CEILING_CAM_FOV_MIN = 8;
 const CEILING_CAM_FOV_MAX = 55;
 const ceilingCamera = new THREE.PerspectiveCamera(35, VIEW_ASPECT, 0.15, 60);
+ceilingCamera.layers.enable(0);
+ceilingCamera.layers.enable(1); // show roof laser from ceiling cam
 
 type CameraMode = "driver" | "ceiling";
 let cameraMode: CameraMode = "driver";
@@ -937,7 +942,7 @@ function createCar(): THREE.Group {
     car.add(wheel);
   }
 
-  // Roof laser pointer — barrel fixed 1" past the nose; beam toggles on/off
+  // Roof-mounted laser pointer (hardware on layer 1 — hidden from FPV)
   const barrelMat = new THREE.MeshStandardMaterial({
     color: 0x1a1c20,
     roughness: 0.4,
@@ -967,17 +972,18 @@ function createCar(): THREE.Group {
   });
 
   const LASER_PAST_FRONT = 1 * IN;
-  const laserY = ROBOT_HEIGHT + 0.012;
+  const laserY = ROBOT_HEIGHT + 0.018;
   const laserTipZ = ROBOT_LENGTH / 2 + LASER_PAST_FRONT;
   const barrelLength = ROBOT_LENGTH * 0.55 + LASER_PAST_FRONT;
   const LASER_MAX_RANGE = 14;
 
   const laserMount = new THREE.Mesh(
-    new THREE.BoxGeometry(ROBOT_WIDTH * 0.16, 0.009, ROBOT_LENGTH * 0.14),
+    new THREE.BoxGeometry(ROBOT_WIDTH * 0.2, 0.01, ROBOT_LENGTH * 0.18),
     barrelMat,
   );
-  laserMount.position.set(0, ROBOT_HEIGHT + 0.002, -ROBOT_LENGTH * 0.05);
+  laserMount.position.set(0, ROBOT_HEIGHT + 0.004, 0);
   laserMount.castShadow = false;
+  laserMount.layers.set(1);
   car.add(laserMount);
 
   const laserBarrel = new THREE.Mesh(
@@ -987,13 +993,16 @@ function createCar(): THREE.Group {
   laserBarrel.rotation.x = Math.PI / 2;
   laserBarrel.position.set(0, laserY, laserTipZ - barrelLength / 2);
   laserBarrel.castShadow = false;
+  laserBarrel.layers.set(1);
   car.add(laserBarrel);
 
   const laserDiode = new THREE.Mesh(new THREE.SphereGeometry(0.0042, 10, 8), diodeMat);
   laserDiode.position.set(0, laserY, laserTipZ);
   laserDiode.castShadow = false;
+  laserDiode.layers.set(1);
   car.add(laserDiode);
 
+  // Beam + spot stay on layer 0 so FPV can still see the aim laser
   const laserBeam = new THREE.Mesh(
     new THREE.CylinderGeometry(0.0011, 0.0011, 1, 8),
     beamMat,
@@ -1111,9 +1120,9 @@ const MOVE_RAMP_TIME = 0.18;
 const moveRampRate = 1 / MOVE_RAMP_TIME;
 const carHalfLength = ROBOT_LENGTH / 2;
 const carHalfWidth = ROBOT_WIDTH / 2;
-// Sit just above the roof laser so the barrel isn't inside the near clip volume
-const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT + 0.022, -ROBOT_LENGTH * 0.06);
-const cameraLookLocal = new THREE.Vector3(0, ROBOT_HEIGHT * 0.55, 2);
+// Driver eye height — laser hardware is layer-culled from FPV
+const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT * 0.92, ROBOT_LENGTH * 0.05);
+const cameraLookLocal = new THREE.Vector3(0, ROBOT_HEIGHT * 0.85, 2);
 const cameraWorldPos = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
 const ceilingLookTarget = new THREE.Vector3();
