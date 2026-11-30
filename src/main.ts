@@ -64,11 +64,13 @@ const OPEN2_X0 = -HALF_W - OPEN2_DEPTH;
 const BASEBOARD_HEIGHT = 5.25 * IN;
 const BASEBOARD_DEPTH = 0.75 * IN;
 
-/** Battery swap dock against the TV / projector (acoustic) wall */
-const BATTERY_STATION_WIDTH = 3 * FT;
-const BATTERY_STATION_DEPTH = 2.25 * FT;
-const BATTERY_STATION_HEIGHT = 2.5 * FT;
+/** Battery swap dock against the TV / projector (acoustic) wall — pad matches car footprint */
+const BATTERY_STATION_WIDTH = ROBOT_WIDTH;
+const BATTERY_STATION_DEPTH = ROBOT_LENGTH;
+const BATTERY_STATION_HEIGHT = 7 * IN;
 const BATTERY_STATION_Z = DOOR_Z1 + OPEN2_GAP / 2;
+/** How close the car center must be to the dock center (inches → meters via IN) */
+const BATTERY_STATION_ALIGN_TOL = 0.2 * IN;
 const BATTERY_CHANGE_DURATION_SEC = 30;
 const BATTERY_CHANGE_THRESHOLD = 0.9;
 
@@ -794,6 +796,7 @@ function createBatteryStation(parent: THREE.Group) {
   const faceX = -HALF_W + WALL_THICKNESS / 2;
   const padX = faceX + BATTERY_STATION_DEPTH / 2;
   const z = BATTERY_STATION_Z;
+  const railW = 0.12 * IN;
 
   const padMat = new THREE.MeshStandardMaterial({
     color: 0x1a222c,
@@ -815,71 +818,82 @@ function createBatteryStation(parent: THREE.Group) {
     emissiveIntensity: 0.55,
   });
 
-  // Floor docking pad
+  // Floor docking pad — exact car footprint (length × width)
   const pad = new THREE.Mesh(
-    new THREE.BoxGeometry(BATTERY_STATION_DEPTH, 0.02, BATTERY_STATION_WIDTH),
+    new THREE.BoxGeometry(BATTERY_STATION_DEPTH, 0.012, BATTERY_STATION_WIDTH),
     padMat,
   );
-  pad.position.set(padX, 0.011, z);
+  pad.position.set(padX, 0.007, z);
   pad.receiveShadow = true;
   pad.castShadow = false;
   group.add(pad);
 
-  // Guide rails
-  const railGeo = new THREE.BoxGeometry(BATTERY_STATION_DEPTH * 0.92, 0.04, 0.06);
+  // Guide rails hug the car width so docking is precise
+  const railGeo = new THREE.BoxGeometry(
+    BATTERY_STATION_DEPTH * 0.95,
+    0.02,
+    railW,
+  );
   for (const side of [-1, 1]) {
     const rail = new THREE.Mesh(railGeo, accentMat);
-    rail.position.set(padX, 0.03, z + side * (BATTERY_STATION_WIDTH * 0.42));
+    rail.position.set(
+      padX,
+      0.018,
+      z + side * (BATTERY_STATION_WIDTH / 2 + railW / 2),
+    );
     group.add(rail);
   }
 
-  // Wall bay / swap cabinet
+  // Compact wall bay / swap cabinet (width ≈ car)
+  const bayDepth = 1.2 * IN;
   const bay = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, BATTERY_STATION_HEIGHT, BATTERY_STATION_WIDTH * 0.85),
+    new THREE.BoxGeometry(bayDepth, BATTERY_STATION_HEIGHT, BATTERY_STATION_WIDTH),
     frameMat,
   );
-  bay.position.set(faceX + 0.16, BATTERY_STATION_HEIGHT / 2, z);
+  bay.position.set(faceX + bayDepth / 2, BATTERY_STATION_HEIGHT / 2, z);
   group.add(bay);
 
   const slot = new THREE.Mesh(
-    new THREE.BoxGeometry(0.12, 0.55, 0.9),
+    new THREE.BoxGeometry(0.4 * IN, 1.6 * IN, BATTERY_STATION_WIDTH * 0.55),
     new THREE.MeshStandardMaterial({
       color: 0x0b0e12,
       roughness: 0.85,
       metalness: 0.1,
     }),
   );
-  slot.position.set(faceX + 0.3, 0.85, z);
+  slot.position.set(faceX + bayDepth + 0.05 * IN, 2.2 * IN, z);
   group.add(slot);
 
   const pack = new THREE.Mesh(
-    new THREE.BoxGeometry(0.1, 0.42, 0.7),
+    new THREE.BoxGeometry(0.3 * IN, 1.2 * IN, BATTERY_STATION_WIDTH * 0.4),
     accentMat,
   );
-  pack.position.set(faceX + 0.34, 0.85, z);
+  pack.position.set(faceX + bayDepth + 0.12 * IN, 2.2 * IN, z);
   group.add(pack);
 
   // Status light strip
   const strip = new THREE.Mesh(
-    new THREE.BoxGeometry(0.04, 0.06, BATTERY_STATION_WIDTH * 0.7),
+    new THREE.BoxGeometry(0.15 * IN, 0.2 * IN, BATTERY_STATION_WIDTH * 0.75),
     accentMat,
   );
-  strip.position.set(faceX + 0.3, BATTERY_STATION_HEIGHT - 0.2, z);
+  strip.position.set(
+    faceX + bayDepth + 0.05 * IN,
+    BATTERY_STATION_HEIGHT - 0.5 * IN,
+    z,
+  );
   group.add(strip);
 
   parent.add(group);
 }
 
 function carInBatteryStation(): boolean {
-  const x0 = -HALF_W;
-  const x1 = -HALF_W + BATTERY_STATION_DEPTH + carHalfLength * 0.35;
-  const z0 = BATTERY_STATION_Z - BATTERY_STATION_WIDTH / 2 - carHalfWidth;
-  const z1 = BATTERY_STATION_Z + BATTERY_STATION_WIDTH / 2 + carHalfWidth;
+  // Dock center: car pointed at the wall, sitting fully on the pad
+  const faceX = -HALF_W + WALL_THICKNESS / 2;
+  const targetX = faceX + ROBOT_LENGTH / 2;
+  const targetZ = BATTERY_STATION_Z;
   return (
-    car.position.x >= x0 &&
-    car.position.x <= x1 &&
-    car.position.z >= z0 &&
-    car.position.z <= z1
+    Math.abs(car.position.x - targetX) <= BATTERY_STATION_ALIGN_TOL &&
+    Math.abs(car.position.z - targetZ) <= BATTERY_STATION_ALIGN_TOL
   );
 }
 
