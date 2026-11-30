@@ -1,0 +1,86 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1a1f2e;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.controls {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(72px, 1fr));
+  gap: 10px;
+  z-index: 10;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.controls button {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 16, 28, 0.72);
+  color: #f4f6fb;
+  border-radius: 12px;
+  padding: 14px 12px;
+  min-height: 52px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition: background 0.12s ease, transform 0.08s ease, border-color 0.12s ease;
+  touch-action: manipulation;
+}
+
+.controls button:hover {
+  background: rgba(28, 36, 58, 0.88);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.controls button:active,
+.controls button.is-active {
+  background: rgba(64, 120, 220, 0.75);
+  border-color: rgba(140, 180, 255, 0.85);
+  transform: scale(0.97);
+}
+
+.hud {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  z-index: 10;
+  color: rgba(244, 246, 251, 0.85);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+@media (max-width: 520px) {
+  .controls {
+    width: calc(100% - 24px);
+    grid-template-columns: repeat(2, 1fr);
+    bottom: 18px;
+  }
+}
