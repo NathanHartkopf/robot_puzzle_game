@@ -15,11 +15,16 @@ const ROBOT_LENGTH = 4 * IN;
 const ROBOT_WIDTH = 3 * IN;
 const ROBOT_HEIGHT = 2 * IN;
 
+const RAFTER_WIDTH = 2 * IN;
+const RAFTER_SPACING = 12 * IN;
+const RAFTER_DEPTH = 8 * IN;
+const CEILING_TOP = ROOM_HEIGHT + RAFTER_DEPTH;
+
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
 const hud = document.createElement("div");
 hud.className = "hud";
-hud.textContent = "12×24′ room · 7′ ceiling";
+hud.textContent = "12×24′ room · 7′ + 8″ rafters";
 app.appendChild(hud);
 
 const controls = document.createElement("div");
@@ -112,6 +117,36 @@ function createCeilingDiscLights(parent: THREE.Group) {
   }
 }
 
+function createRafterCeiling(parent: THREE.Group) {
+  const rafterMat = new THREE.MeshStandardMaterial({
+    color: 0x0a0a0a,
+    roughness: 0.96,
+    metalness: 0.0,
+  });
+
+  // Closed black deck at the top of the 8" rafter cavity
+  const deck = new THREE.Mesh(
+    new THREE.PlaneGeometry(ROOM_WIDTH + WALL_THICKNESS, ROOM_LENGTH + WALL_THICKNESS),
+    rafterMat,
+  );
+  deck.rotation.x = Math.PI / 2;
+  deck.position.y = CEILING_TOP;
+  parent.add(deck);
+
+  // Beams span the short axis (12') and repeat along the long axis at 12" OC
+  const rafterCount = Math.round(ROOM_LENGTH / RAFTER_SPACING) + 1;
+  const rafterGeo = new THREE.BoxGeometry(ROOM_WIDTH, RAFTER_DEPTH, RAFTER_WIDTH);
+
+  for (let i = 0; i < rafterCount; i++) {
+    const z = -HALF_L + i * RAFTER_SPACING;
+    const rafter = new THREE.Mesh(rafterGeo, rafterMat);
+    rafter.position.set(0, ROOM_HEIGHT + RAFTER_DEPTH / 2, z);
+    rafter.castShadow = true;
+    rafter.receiveShadow = true;
+    parent.add(rafter);
+  }
+}
+
 function createRoom(): THREE.Group {
   const room = new THREE.Group();
 
@@ -121,11 +156,6 @@ function createRoom(): THREE.Group {
     roughness: 0.9,
     metalness: 0.01,
     side: THREE.DoubleSide,
-  });
-  const ceilingMat = new THREE.MeshStandardMaterial({
-    color: 0xfaf7f2,
-    roughness: 0.95,
-    metalness: 0.01,
   });
 
   const floorGeo = new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_LENGTH, 1, 1);
@@ -142,19 +172,11 @@ function createRoom(): THREE.Group {
   floor.receiveShadow = true;
   room.add(floor);
 
-  const ceiling = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_LENGTH),
-    ceilingMat,
-  );
-  ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.y = ROOM_HEIGHT;
-  room.add(ceiling);
-
   const walls: Array<{ w: number; h: number; d: number; x: number; z: number }> = [
-    { w: ROOM_WIDTH, h: ROOM_HEIGHT, d: WALL_THICKNESS, x: 0, z: HALF_L },
-    { w: ROOM_WIDTH, h: ROOM_HEIGHT, d: WALL_THICKNESS, x: 0, z: -HALF_L },
-    { w: WALL_THICKNESS, h: ROOM_HEIGHT, d: ROOM_LENGTH, x: HALF_W, z: 0 },
-    { w: WALL_THICKNESS, h: ROOM_HEIGHT, d: ROOM_LENGTH, x: -HALF_W, z: 0 },
+    { w: ROOM_WIDTH, h: CEILING_TOP, d: WALL_THICKNESS, x: 0, z: HALF_L },
+    { w: ROOM_WIDTH, h: CEILING_TOP, d: WALL_THICKNESS, x: 0, z: -HALF_L },
+    { w: WALL_THICKNESS, h: CEILING_TOP, d: ROOM_LENGTH, x: HALF_W, z: 0 },
+    { w: WALL_THICKNESS, h: CEILING_TOP, d: ROOM_LENGTH, x: -HALF_W, z: 0 },
   ];
 
   for (const spec of walls) {
@@ -162,12 +184,13 @@ function createRoom(): THREE.Group {
       new THREE.BoxGeometry(spec.w, spec.h, spec.d),
       wallMat,
     );
-    wall.position.set(spec.x, ROOM_HEIGHT / 2, spec.z);
+    wall.position.set(spec.x, CEILING_TOP / 2, spec.z);
     wall.receiveShadow = true;
     wall.castShadow = true;
     room.add(wall);
   }
 
+  createRafterCeiling(room);
   createCeilingDiscLights(room);
 
   return room;
