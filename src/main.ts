@@ -1631,12 +1631,9 @@ function setLaserOn(on: boolean) {
 }
 
 function typeKeypadDigit(digit: number) {
-  // Require leaving a button before re-typing the same digit; always allow after gap
-  const now = keypadTime;
-  if (digit === keypad.lastTypedDigit && now - keypad.lastTypedAt < 0.45) return;
   keypad.code = (keypad.code + String(digit)).slice(-8);
   keypad.lastTypedDigit = digit;
-  keypad.lastTypedAt = now;
+  keypad.lastTypedAt = keypadTime;
   drawLcd();
 }
 
@@ -1656,14 +1653,8 @@ function updateKeypadFromHit(hitObject: THREE.Object3D | null) {
     btn.mat.emissiveIntensity = lit ? 2.8 : 0;
   }
 
-  if (digit !== null) {
-    if (keypad.armedDigit !== digit) {
-      keypad.armedDigit = digit;
-      typeKeypadDigit(digit);
-    }
-  } else {
-    keypad.armedDigit = null;
-  }
+  // Laser only aims/highlights — pressing happens via Activate
+  keypad.armedDigit = digit;
 }
 
 function updateLaser() {
@@ -1727,12 +1718,8 @@ activateBtn.addEventListener("pointerdown", (event) => {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   event.preventDefault();
   const laser = car.userData.laser as LaserState;
-  if (!laser.on) return;
-  keypad.flashMessage = keypad.code.length > 0 ? keypad.code : "----";
-  keypad.flashUntil = keypadTime + 1.2;
-  keypad.code = "";
-  keypad.lastTypedDigit = null;
-  drawLcd();
+  if (!laser.on || keypad.armedDigit === null) return;
+  typeKeypadDigit(keypad.armedDigit);
 });
 
 window.addEventListener("keydown", (event) => {
