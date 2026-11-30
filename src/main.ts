@@ -2130,14 +2130,11 @@ function selectCameraView(view: "driver" | "ptz0" | "ptz1") {
     setCameraMode("driver");
     return;
   }
+  const fromCeiling = cameraMode === "ceiling";
   activePtzIndex = view === "ptz0" ? 0 : 1;
-  ceilingFollow = false;
-  const ptz = activePtz();
-  initFreeAimFromPoint(
-    ptz,
-    new THREE.Vector3(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z),
-  );
-  ptz.freeFov = CEILING_CAM_FOV_WIDE;
+  // Keep each PTZ's stored yaw/pitch/zoom; only leave follow when returning from driver
+  if (!fromCeiling) ceilingFollow = false;
+  syncFreeLookTargetFromAngles(activePtz());
   setCameraMode("ceiling");
 }
 
