@@ -2,12 +2,17 @@ import "./style.css";
 import * as THREE from "three";
 
 const FT = 0.3048;
+const IN = FT / 12;
 const ROOM_WIDTH = 12 * FT;
 const ROOM_LENGTH = 24 * FT;
 const ROOM_HEIGHT = 7 * FT;
 const WALL_THICKNESS = 0.15;
 const HALF_W = ROOM_WIDTH / 2;
 const HALF_L = ROOM_LENGTH / 2;
+
+const ROBOT_LENGTH = 4 * IN;
+const ROBOT_WIDTH = 3 * IN;
+const ROBOT_HEIGHT = 2 * IN;
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
@@ -139,57 +144,65 @@ function createCar(): THREE.Group {
     roughness: 0.45,
     metalness: 0.2,
   });
-  const cabinMat = new THREE.MeshStandardMaterial({
-    color: 0xb8d4ff,
-    roughness: 0.25,
-    metalness: 0.15,
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0xf2f5fa,
+    roughness: 0.55,
+    metalness: 0.1,
   });
   const wheelMat = new THREE.MeshStandardMaterial({
     color: 0x222833,
     roughness: 0.9,
     metalness: 0.05,
   });
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: 0xf2f5fa,
-    roughness: 0.55,
-    metalness: 0.1,
-  });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.75), bodyMat);
-  body.position.y = 0.18;
+  const wheelRadius = ROBOT_HEIGHT * 0.28;
+  const wheelThickness = ROBOT_WIDTH * 0.12;
+  const bodyHeight = ROBOT_HEIGHT - wheelRadius;
+  const bodyLength = ROBOT_LENGTH * 0.92;
+  const bodyWidth = ROBOT_WIDTH * 0.78;
+
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(bodyWidth, bodyHeight, bodyLength),
+    bodyMat,
+  );
+  body.position.y = wheelRadius + bodyHeight / 2;
   body.castShadow = true;
   body.receiveShadow = true;
   car.add(body);
 
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.06, 0.22), trimMat);
-  hood.position.set(0, 0.28, 0.2);
-  hood.castShadow = true;
-  car.add(hood);
-
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.34), cabinMat);
-  cabin.position.set(0, 0.34, -0.05);
-  cabin.castShadow = true;
-  cabin.visible = false;
-  car.add(cabin);
-
-  const bumperFront = new THREE.Mesh(
-    new THREE.BoxGeometry(0.46, 0.08, 0.06),
+  const deck = new THREE.Mesh(
+    new THREE.BoxGeometry(bodyWidth * 0.92, ROBOT_HEIGHT * 0.08, bodyLength * 0.55),
     trimMat,
   );
-  bumperFront.position.set(0, 0.12, 0.38);
-  bumperFront.castShadow = true;
-  car.add(bumperFront);
+  deck.position.set(0, ROBOT_HEIGHT - ROBOT_HEIGHT * 0.04, -ROBOT_LENGTH * 0.05);
+  deck.castShadow = true;
+  car.add(deck);
 
-  const bumperRear = bumperFront.clone();
-  bumperRear.position.z = -0.38;
-  car.add(bumperRear);
+  const bumper = new THREE.Mesh(
+    new THREE.BoxGeometry(bodyWidth * 1.02, bodyHeight * 0.35, ROBOT_LENGTH * 0.08),
+    trimMat,
+  );
+  bumper.position.set(0, wheelRadius + bodyHeight * 0.35, ROBOT_LENGTH * 0.46);
+  bumper.castShadow = true;
+  car.add(bumper);
 
-  const wheelGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.08, 16);
+  const rearBumper = bumper.clone();
+  rearBumper.position.z = -ROBOT_LENGTH * 0.46;
+  car.add(rearBumper);
+
+  const wheelGeo = new THREE.CylinderGeometry(
+    wheelRadius,
+    wheelRadius,
+    wheelThickness,
+    16,
+  );
+  const axleX = ROBOT_WIDTH / 2 - wheelThickness / 2;
+  const axleZ = ROBOT_LENGTH * 0.28;
   const wheelOffsets: Array<[number, number, number]> = [
-    [-0.24, 0.09, 0.24],
-    [0.24, 0.09, 0.24],
-    [-0.24, 0.09, -0.24],
-    [0.24, 0.09, -0.24],
+    [-axleX, wheelRadius, axleZ],
+    [axleX, wheelRadius, axleZ],
+    [-axleX, wheelRadius, -axleZ],
+    [axleX, wheelRadius, -axleZ],
   ];
 
   for (const [x, y, z] of wheelOffsets) {
@@ -214,12 +227,12 @@ const input = {
   right: false,
 };
 
-const driveSpeed = 1.6;
-const turnSpeed = 2.4;
-const carHalfLength = 0.42;
-const carHalfWidth = 0.28;
-const cameraLocalOffset = new THREE.Vector3(0, 0.42, 0.05);
-const cameraLookLocal = new THREE.Vector3(0, 0.4, 2.5);
+const driveSpeed = 0.9;
+const turnSpeed = 2.6;
+const carHalfLength = ROBOT_LENGTH / 2;
+const carHalfWidth = ROBOT_WIDTH / 2;
+const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT * 0.92, ROBOT_LENGTH * 0.05);
+const cameraLookLocal = new THREE.Vector3(0, ROBOT_HEIGHT * 0.85, 2);
 const cameraWorldPos = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
 
