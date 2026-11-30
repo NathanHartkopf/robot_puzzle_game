@@ -1,6 +1,12 @@
 import "./style.css";
 import * as THREE from "three";
-import { createWarmLvpFloorMaterial } from "./woodFloor";
+import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
+import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
+import {
+  createBlackMatteMaterial,
+  createPaintedWallMaterial,
+  createWarmLvpFloorMaterial,
+} from "./materials";
 
 const FT = 0.3048;
 const IN = FT / 12;
@@ -61,16 +67,21 @@ const VIEW_ASPECT = VIEW_WIDTH / VIEW_HEIGHT;
 
 const camera = new THREE.PerspectiveCamera(69, VIEW_ASPECT, 0.05, 50);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: "high-performance",
+});
 renderer.setPixelRatio(1);
 renderer.setSize(VIEW_WIDTH, VIEW_HEIGHT, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.domElement.classList.add("viewport");
 app.appendChild(renderer.domElement);
+
+RectAreaLightUniformsLib.init();
 
 function layoutViewport() {
   const winW = window.innerWidth;
@@ -92,7 +103,7 @@ function layoutViewport() {
 
 layoutViewport();
 
-const hemi = new THREE.HemisphereLight(0xfff4e6, 0x7a6550, 0.28);
+const hemi = new THREE.HemisphereLight(0xfff0dd, 0x6a5644, 0.12);
 scene.add(hemi);
 
 const DISC_DIAMETER = 2 * IN;
@@ -100,22 +111,38 @@ const DISC_RADIUS = DISC_DIAMETER / 2;
 const LIGHT_COLS = 3;
 const LIGHT_ROWS = 6;
 
+async function loadEnvironment() {
+  const loader = new RGBELoader();
+  const hdr = await loader.loadAsync("/hdri/art_studio_1k.hdr");
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envMap = pmrem.fromEquirectangular(hdr).texture;
+  scene.environment = envMap;
+  scene.environmentIntensity = 0.28;
+  hdr.dispose();
+  pmrem.dispose();
+}
+
 function createCeilingDiscLights(parent: THREE.Group) {
-  const lensMat = new THREE.MeshStandardMaterial({
+  const lensMat = new THREE.MeshPhysicalMaterial({
     color: 0xfff8ee,
-    emissive: new THREE.Color(0xffe8c4),
-    emissiveIntensity: 2.8,
-    roughness: 0.22,
-    metalness: 0.05,
+    emissive: new THREE.Color(0xffe2b0),
+    emissiveIntensity: 3.4,
+    roughness: 0.18,
+    metalness: 0.0,
+    transmission: 0.15,
+    thickness: 0.02,
+    transparent: true,
+    opacity: 0.98,
   });
-  const bezelMat = new THREE.MeshStandardMaterial({
-    color: 0xcfc6b8,
-    roughness: 0.45,
-    metalness: 0.7,
+  const bezelMat = new THREE.MeshPhysicalMaterial({
+    color: 0xb9b0a3,
+    roughness: 0.38,
+    metalness: 0.85,
+    envMapIntensity: 0.8,
   });
 
-  const lensGeo = new THREE.CylinderGeometry(DISC_RADIUS * 0.92, DISC_RADIUS * 0.92, 0.006, 32);
-  const bezelGeo = new THREE.CylinderGeometry(DISC_RADIUS, DISC_RADIUS, 0.004, 32);
+  const lensGeo = new THREE.CylinderGeometry(DISC_RADIUS * 0.92, DISC_RADIUS * 0.92, 0.006, 48);
+  const bezelGeo = new THREE.CylinderGeometry(DISC_RADIUS, DISC_RADIUS, 0.004, 48);
 
   for (let row = 0; row < LIGHT_ROWS; row++) {
     for (let col = 0; col < LIGHT_COLS; col++) {
@@ -135,30 +162,47 @@ function createCeilingDiscLights(parent: THREE.Group) {
       lens.position.y = -0.002;
       fixture.add(lens);
 
-      const light = new THREE.PointLight(0xfff1df, 1.05, 4.8, 2);
-      light.position.set(0, -0.04, 0);
-      // One central fixture casts soft shadows for the robot
-      if (row === 2 && col === 1) {
-        light.castShadow = true;
-        light.shadow.mapSize.set(1024, 1024);
-        light.shadow.bias = -0.0002;
-        light.shadow.normalBias = 0.015;
-        light.shadow.camera.near = 0.05;
-        light.shadow.camera.far = ROOM_HEIGHT + 1;
+      // Soft rectangular area light matching the disc face
+      const area = new THREE.RectAreaLight(
+        0xfff0d8,
+        28,
+        DISC_DIAMETER * 0.95,
+        DISC_DIAMETER * 0.95,
+      );
+      area.position.set(0, -0.01, 0);
+      area.rotation.x = -Math.PI / 2;
+      fixture.add(area);
+
+      // Soft keyed shadow from a couple of cans (area lights don't cast shadows)
+      if ((row === 2 || row === 3) && col === 1) {
+        const spot = new THREE.SpotLight(0xfff1df, 12, 9, Math.PI / 2.6, 0.72, 1.2);
+        spot.position.set(0, -0.03, 0);
+        spot.target.position.set(0, -2, 0);
+        fixture.add(spot.target);
+        spot.castShadow = true;
+        spot.shadow.mapSize.set(1024, 1024);
+        spot.shadow.bias = -0.00015;
+        spot.shadow.normalBias = 0.02;
+        spot.shadow.radius = 3;
+        spot.shadow.camera.near = 0.05;
+        spot.shadow.camera.far = ROOM_HEIGHT + 1.5;
+        fixture.add(spot);
       }
-      fixture.add(light);
 
       parent.add(fixture);
     }
   }
+
+  // Gentle fill for the unlit 7' extension bay
+  const extensionFill = new THREE.SpotLight(0xffe8c8, 6.5, 12, Math.PI / 2.4, 0.8, 1.4);
+  extensionFill.position.set(0, ROOM_HEIGHT - 0.05, Z_MAX - 1.5);
+  extensionFill.target.position.set(0, 0, Z_MAX - 2.5);
+  parent.add(extensionFill.target);
+  parent.add(extensionFill);
 }
 
 function createRafterCeiling(parent: THREE.Group) {
-  const rafterMat = new THREE.MeshStandardMaterial({
-    color: 0x0a0a0a,
-    roughness: 0.96,
-    metalness: 0.0,
-  });
+  const rafterMat = createBlackMatteMaterial();
 
   // Closed black deck at the top of the 8" rafter cavity
   const deck = new THREE.Mesh(
@@ -195,7 +239,15 @@ function addWall(
   z: number,
 ) {
   if (w <= 0.001 || h <= 0.001 || d <= 0.001) return;
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const geo = new THREE.BoxGeometry(w, h, d);
+  geo.setAttribute(
+    "uv2",
+    new THREE.BufferAttribute(
+      (geo.attributes.uv as THREE.BufferAttribute).array,
+      2,
+    ),
+  );
+  const wall = new THREE.Mesh(geo, mat);
   wall.position.set(x, y, z);
   wall.receiveShadow = true;
   wall.castShadow = true;
@@ -327,18 +379,9 @@ function createRoom(): THREE.Group {
   const room = new THREE.Group();
 
   const floorMat = createWarmLvpFloorMaterial(ROOM_WIDTH, ROOM_LENGTH);
-  const wallMat = new THREE.MeshStandardMaterial({
-    color: 0xf3eee6,
-    roughness: 0.9,
-    metalness: 0.01,
-    side: THREE.DoubleSide,
-  });
-  const blackWallMat = new THREE.MeshStandardMaterial({
-    color: 0x0a0a0a,
-    roughness: 0.96,
-    metalness: 0.0,
-    side: THREE.DoubleSide,
-  });
+  const wallMat = createPaintedWallMaterial(0xf3eee6);
+  const blackWallMat = createBlackMatteMaterial();
+  blackWallMat.side = THREE.DoubleSide;
 
   const floorGeo = new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_LENGTH, 1, 1);
   floorGeo.setAttribute(
@@ -406,20 +449,27 @@ scene.add(createRoom());
 function createCar(): THREE.Group {
   const car = new THREE.Group();
 
-  const bodyMat = new THREE.MeshStandardMaterial({
+  const bodyMat = new THREE.MeshPhysicalMaterial({
     color: 0x2f6fed,
-    roughness: 0.45,
-    metalness: 0.2,
+    roughness: 0.32,
+    metalness: 0.35,
+    clearcoat: 0.65,
+    clearcoatRoughness: 0.2,
+    envMapIntensity: 1.1,
   });
-  const trimMat = new THREE.MeshStandardMaterial({
+  const trimMat = new THREE.MeshPhysicalMaterial({
     color: 0xf2f5fa,
-    roughness: 0.55,
-    metalness: 0.1,
+    roughness: 0.4,
+    metalness: 0.25,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.3,
+    envMapIntensity: 0.9,
   });
-  const wheelMat = new THREE.MeshStandardMaterial({
-    color: 0x222833,
-    roughness: 0.9,
-    metalness: 0.05,
+  const wheelMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1a1e26,
+    roughness: 0.85,
+    metalness: 0.15,
+    envMapIntensity: 0.4,
   });
 
   const wheelRadius = ROBOT_HEIGHT * 0.28;
@@ -630,4 +680,5 @@ function animate() {
   requestAnimationFrame(animate);
 }
 
+await loadEnvironment();
 animate();
