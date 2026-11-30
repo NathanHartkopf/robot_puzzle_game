@@ -1542,6 +1542,149 @@ window.addEventListener("resize", () => {
   layoutViewport();
 });
 
+/** iOS / mobile landscape: enter browser fullscreen so the Safari tab bar hides. */
+function isStandaloneDisplay(): boolean {
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.matchMedia("(display-mode: fullscreen)").matches ||
+    ("standalone" in navigator &&
+      Boolean((navigator as Navigator & { standalone?: boolean }).standalone))
+  );
+}
+
+function isLandscape(): boolean {
+  return window.matchMedia("(orientation: landscape)").matches;
+}
+
+function isCoarsePointer(): boolean {
+  return window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+}
+
+function isFullscreenActive(): boolean {
+  const doc = document as Document & {
+    webkitFullscreenElement?: Element | null;
+  };
+  return Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+}
+
+function getFullscreenElement(): Element {
+  // Prefer #app — iOS Safari is pickier about which node may enter fullscreen
+  return app;
+}
+
+async function requestAppFullscreen(): Promise<boolean> {
+  if (isFullscreenActive() || isStandaloneDisplay()) return true;
+  const el = getFullscreenElement() as HTMLElement & {
+    webkitRequestFullscreen?: () => void;
+    webkitRequestFullScreen?: () => void;
+  };
+  try {
+    if (typeof el.requestFullscreen === "function") {
+      await el.requestFullscreen({ navigationUI: "hide" });
+      return true;
+    }
+    if (typeof el.webkitRequestFullscreen === "function") {
+      el.webkitRequestFullscreen();
+      return true;
+    }
+    if (typeof el.webkitRequestFullScreen === "function") {
+      el.webkitRequestFullScreen();
+      return true;
+    }
+  } catch {
+    // User gesture missing or browser blocked fullscreen
+  }
+  return isFullscreenActive();
+}
+
+async function exitAppFullscreen(): Promise<void> {
+  const doc = document as Document & {
+    webkitFullscreenElement?: Element | null;
+    webkitExitFullscreen?: () => void;
+    webkitCancelFullScreen?: () => void;
+  };
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      await document.exitFullscreen();
+    } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+      doc.webkitExitFullscreen();
+    } else if (doc.webkitCancelFullScreen) {
+      doc.webkitCancelFullScreen();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+const fsPrompt = document.createElement("button");
+fsPrompt.type = "button";
+fsPrompt.className = "fs-prompt";
+fsPrompt.hidden = true;
+fsPrompt.textContent = "Tap for fullscreen";
+app.appendChild(fsPrompt);
+
+function syncFullscreenPrompt() {
+  const needsPrompt =
+    isCoarsePointer() &&
+    isLandscape() &&
+    !isFullscreenActive() &&
+    !isStandaloneDisplay();
+  fsPrompt.hidden = !needsPrompt;
+  document.body.classList.toggle("is-fullscreen", isFullscreenActive());
+  layoutViewport();
+}
+
+fsPrompt.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  void requestAppFullscreen().then(() => syncFullscreenPrompt());
+});
+
+/** First gesture in landscape also tries fullscreen (covers controls/cam taps). */
+function maybeEnterFullscreenFromGesture() {
+  if (
+    !isCoarsePointer() ||
+    !isLandscape() ||
+    isFullscreenActive() ||
+    isStandaloneDisplay()
+  ) {
+    return;
+  }
+  void requestAppFullscreen().then(() => syncFullscreenPrompt());
+}
+
+window.addEventListener(
+  "pointerdown",
+  () => {
+    maybeEnterFullscreenFromGesture();
+  },
+  { capture: true, passive: true },
+);
+
+window.addEventListener("orientationchange", () => {
+  window.setTimeout(() => {
+    if (!isLandscape() && isFullscreenActive()) {
+      void exitAppFullscreen().finally(() => syncFullscreenPrompt());
+    } else {
+      syncFullscreenPrompt();
+    }
+  }, 250);
+});
+
+window
+  .matchMedia("(orientation: landscape)")
+  .addEventListener("change", () => syncFullscreenPrompt());
+
+for (const evt of [
+  "fullscreenchange",
+  "webkitfullscreenchange",
+] as const) {
+  document.addEventListener(evt, () => syncFullscreenPrompt());
+}
+
+syncFullscreenPrompt();
+
 const clock = new THREE.Clock();
 
 type InputSnapshot = {
