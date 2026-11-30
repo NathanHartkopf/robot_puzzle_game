@@ -265,10 +265,15 @@ function layoutViewport() {
   const ptzOn = cameraMode === "ceiling";
   const chromeX = ptzOn ? PTZ_EDGE * 2 + PTZ_ZOOM_W : 0;
   const chromeY = ptzOn ? PTZ_EDGE * 2 : 0;
-  const availW = Math.max(160, window.innerWidth - STAGE_PAD * 2 - chromeX);
+  // 2px shell border so canvas doesn't spill into PTZ edge hit targets
+  const shellBorder = 2;
+  const availW = Math.max(
+    160,
+    window.innerWidth - STAGE_PAD * 2 - chromeX - shellBorder,
+  );
   const availH = Math.max(
     120,
-    window.innerHeight - STAGE_PAD * 2 - CAM_BAR_H - chromeY,
+    window.innerHeight - STAGE_PAD * 2 - CAM_BAR_H - chromeY - shellBorder,
   );
   const availAspect = availW / availH;
   let cssW: number;
