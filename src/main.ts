@@ -60,6 +60,12 @@ const OPEN2_X0 = -HALF_W - OPEN2_DEPTH;
 const BASEBOARD_HEIGHT = 5.25 * IN;
 const BASEBOARD_DEPTH = 0.75 * IN;
 
+/** Projector wall acoustic paneling (wall between the two openings) */
+const SLAT_WIDTH = 0.5 * IN;
+const SLAT_THICKNESS = 0.25 * IN;
+const SLAT_GAP = 0.5 * IN;
+const SLAT_PITCH = SLAT_WIDTH + SLAT_GAP;
+
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
 const hud = document.createElement("div");
@@ -545,6 +551,68 @@ function createExteriorStair(
   );
 }
 
+function createProjectorWallPaneling(parent: THREE.Group) {
+  const wallLength = OPEN2_GAP;
+  const panelBottom = BASEBOARD_HEIGHT;
+  const panelTop = ROOM_HEIGHT;
+  const panelHeight = panelTop - panelBottom;
+  const zCenter = DOOR_Z1 + wallLength / 2;
+  // Interior face of the -X wall (facing into the room)
+  const faceX = -HALF_W + WALL_THICKNESS / 2;
+
+  const feltMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0a0a0a,
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.15,
+  });
+
+  const woodMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe2c49a,
+    roughness: 0.48,
+    metalness: 0.0,
+    clearcoat: 0.25,
+    clearcoatRoughness: 0.35,
+    sheen: 0.15,
+    sheenColor: new THREE.Color(0xd4a06a),
+    sheenRoughness: 0.5,
+    envMapIntensity: 0.7,
+  });
+
+  // Black acoustic felt backing
+  const backing = new THREE.Mesh(
+    new THREE.BoxGeometry(0.02, panelHeight, wallLength - 0.02),
+    feltMat,
+  );
+  backing.position.set(faceX + 0.01, panelBottom + panelHeight / 2, zCenter);
+  backing.receiveShadow = true;
+  parent.add(backing);
+
+  // Fit as many 1/2" slats with 1/2" gaps as will fit, centered on the wall
+  const maxStrips = Math.floor((wallLength + SLAT_GAP) / SLAT_PITCH);
+  const usedSpan = maxStrips * SLAT_WIDTH + (maxStrips - 1) * SLAT_GAP;
+  const zStart = zCenter - usedSpan / 2;
+
+  const slatGeo = new THREE.BoxGeometry(SLAT_THICKNESS, panelHeight, SLAT_WIDTH);
+  const slats = new THREE.InstancedMesh(slatGeo, woodMat, maxStrips);
+  slats.castShadow = true;
+  slats.receiveShadow = true;
+
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < maxStrips; i++) {
+    const z = zStart + SLAT_WIDTH / 2 + i * SLAT_PITCH;
+    dummy.position.set(
+      faceX + 0.02 + SLAT_THICKNESS / 2,
+      panelBottom + panelHeight / 2,
+      z,
+    );
+    dummy.updateMatrix();
+    slats.setMatrixAt(i, dummy.matrix);
+  }
+  slats.instanceMatrix.needsUpdate = true;
+  parent.add(slats);
+}
+
 function createBaseboards(parent: THREE.Group, trimMat: THREE.Material) {
   const h = BASEBOARD_HEIGHT;
   const d = BASEBOARD_DEPTH;
@@ -631,7 +699,7 @@ function createRoom(): THREE.Group {
     ROOM_CENTER_Z,
   );
 
-  // -X long wall: door | 8'6" wall | 7' opening | remainder
+  // Projector wall (between openings) + acoustic slat paneling
   addRoomWall(
     room,
     wallMat,
@@ -641,6 +709,7 @@ function createRoom(): THREE.Group {
     -HALF_W,
     DOOR_Z1 + OPEN2_GAP / 2,
   );
+  createProjectorWallPaneling(room);
   const longRemain = Z_MAX - OPEN2_Z1;
   if (longRemain > 0.01) {
     addRoomWall(
