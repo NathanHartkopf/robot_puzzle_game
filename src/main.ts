@@ -77,11 +77,21 @@ hud.className = "hud";
 hud.textContent = "12×31′ room · 7′ + 8″ rafters";
 app.appendChild(hud);
 
+const topActions = document.createElement("div");
+topActions.className = "top-actions";
+app.appendChild(topActions);
+
 const cameraToggle = document.createElement("button");
 cameraToggle.type = "button";
 cameraToggle.className = "camera-toggle";
 cameraToggle.textContent = "Ceiling Cam";
-app.appendChild(cameraToggle);
+topActions.appendChild(cameraToggle);
+
+const probeToggle = document.createElement("button");
+probeToggle.type = "button";
+probeToggle.className = "probe-toggle";
+probeToggle.textContent = "Extend Probe";
+topActions.appendChild(probeToggle);
 
 const controls = document.createElement("div");
 controls.className = "controls";
@@ -922,6 +932,58 @@ function createCar(): THREE.Group {
     car.add(wheel);
   }
 
+  // Roof probe — extends 1" past the front bumper when deployed
+  const probeMat = new THREE.MeshStandardMaterial({
+    color: 0xc0c6ce,
+    roughness: 0.35,
+    metalness: 0.85,
+    envMapIntensity: 0.7,
+  });
+  const probeTipMat = new THREE.MeshStandardMaterial({
+    color: 0xe8b84a,
+    roughness: 0.4,
+    metalness: 0.55,
+    emissive: new THREE.Color(0x3a2808),
+    emissiveIntensity: 0.25,
+  });
+
+  const PROBE_PAST_FRONT = 1 * IN;
+  const probeLength = ROBOT_LENGTH * 0.72 + PROBE_PAST_FRONT;
+  const probeY = ROBOT_HEIGHT + 0.012;
+  const probeTipRetractedZ = ROBOT_LENGTH * 0.42;
+  const probeTipExtendedZ = ROBOT_LENGTH / 2 + PROBE_PAST_FRONT;
+
+  const probeMount = new THREE.Mesh(
+    new THREE.BoxGeometry(ROBOT_WIDTH * 0.18, 0.01, ROBOT_LENGTH * 0.16),
+    probeMat,
+  );
+  probeMount.position.set(0, ROBOT_HEIGHT + 0.002, -ROBOT_LENGTH * 0.08);
+  probeMount.castShadow = false;
+  car.add(probeMount);
+
+  const probeShaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0035, 0.0035, probeLength, 10),
+    probeMat,
+  );
+  probeShaft.rotation.x = Math.PI / 2;
+  probeShaft.castShadow = false;
+  car.add(probeShaft);
+
+  const probeTip = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 10, 8), probeTipMat);
+  probeTip.castShadow = false;
+  car.add(probeTip);
+
+  car.userData.probe = {
+    shaft: probeShaft,
+    tip: probeTip,
+    length: probeLength,
+    y: probeY,
+    tipRetractedZ: probeTipRetractedZ,
+    tipExtendedZ: probeTipExtendedZ,
+    amount: 0,
+    extended: false,
+  };
+
   return car;
 }
 
@@ -1331,16 +1393,66 @@ cameraToggle.addEventListener("pointerdown", (event) => {
   setCameraMode(cameraMode === "driver" ? "ceiling" : "driver");
 });
 
+const PROBE_ANIM_RATE = 3.5;
+
+type ProbeState = {
+  shaft: THREE.Mesh;
+  tip: THREE.Mesh;
+  length: number;
+  y: number;
+  tipRetractedZ: number;
+  tipExtendedZ: number;
+  amount: number;
+  extended: boolean;
+};
+
+function setProbeExtended(extended: boolean) {
+  const probe = car.userData.probe as ProbeState;
+  probe.extended = extended;
+  probeToggle.textContent = extended ? "Retract Probe" : "Extend Probe";
+  probeToggle.classList.toggle("is-extended", extended);
+}
+
+function updateProbe(delta: number) {
+  const probe = car.userData.probe as ProbeState;
+  const target = probe.extended ? 1 : 0;
+  if (probe.amount < target) {
+    probe.amount = Math.min(target, probe.amount + PROBE_ANIM_RATE * delta);
+  } else if (probe.amount > target) {
+    probe.amount = Math.max(target, probe.amount - PROBE_ANIM_RATE * delta);
+  }
+
+  const tipZ = THREE.MathUtils.lerp(
+    probe.tipRetractedZ,
+    probe.tipExtendedZ,
+    probe.amount,
+  );
+  probe.tip.position.set(0, probe.y, tipZ);
+  probe.shaft.position.set(0, probe.y, tipZ - probe.length / 2);
+}
+
+probeToggle.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.preventDefault();
+  const probe = car.userData.probe as ProbeState;
+  setProbeExtended(!probe.extended);
+});
+
 window.addEventListener("keydown", (event) => {
   if (event.repeat) return;
   if (event.key.toLowerCase() === "c") {
     setCameraMode(cameraMode === "driver" ? "ceiling" : "driver");
+  }
+  if (event.key.toLowerCase() === "p") {
+    const probe = car.userData.probe as ProbeState;
+    setProbeExtended(!probe.extended);
   }
 });
 
 function animate() {
   const delta = Math.min(clock.getDelta(), 0.05);
   updateCar(delta);
+  updateProbe(delta);
   updateCamera();
   if (cameraMode === "driver") {
     updateFilmGrainStutter(delta);
