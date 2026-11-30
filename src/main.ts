@@ -35,10 +35,18 @@ const CEILING_TOP = ROOM_HEIGHT + RAFTER_DEPTH;
 /** Corner door on the -X long wall at the -Z end */
 const DOOR_HEIGHT = 6 * FT + 9 * IN;
 const DOOR_DEPTH = 4 * FT;
-const DOOR_WIDTH = 3 * FT;
+const DOOR_WIDTH = 8 * FT;
 const DOOR_Z0 = Z_MIN;
 const DOOR_Z1 = Z_MIN + DOOR_WIDTH;
 const DOOR_X0 = -HALF_W - DOOR_DEPTH;
+
+/** 45° stair outside along the long wall, starting 32" from the short wall */
+const STAIR_OFFSET = 32 * IN;
+const STAIR_START_Z = Z_MIN + STAIR_OFFSET;
+const STAIR_END_Z = DOOR_Z1;
+const STAIR_RUN = STAIR_END_Z - STAIR_START_Z;
+const STAIR_RISE = STAIR_RUN; // 45°
+const STAIR_WIDTH = 36 * IN;
 
 /** Second opening on the same long wall: 8'6" past the doorway, 7' wide, 6'5" deep */
 const OPEN2_GAP = 8 * FT + 6 * IN;
@@ -311,6 +319,7 @@ function createWallOpening(options: {
   depth: number;
   height: number;
   cornerSide?: boolean;
+  withStairs?: boolean;
 }) {
   const {
     parent,
@@ -323,6 +332,7 @@ function createWallOpening(options: {
     depth,
     height,
     cornerSide = false,
+    withStairs = false,
   } = options;
   const width = z1 - z0;
   const xCenter = -HALF_W - depth / 2;
@@ -338,8 +348,24 @@ function createWallOpening(options: {
   openingFloor.receiveShadow = true;
   parent.add(openingFloor);
 
-  // +Z jamb wall
-  addWall(parent, wallMat, depth, height, WALL_THICKNESS, xCenter, height / 2, z1);
+  // +Z jamb wall (above stair landing when stairs are present)
+  if (withStairs) {
+    const above = height - STAIR_RISE;
+    if (above > 0.01) {
+      addWall(
+        parent,
+        wallMat,
+        depth,
+        above,
+        WALL_THICKNESS,
+        xCenter,
+        STAIR_RISE + above / 2,
+        z1,
+      );
+    }
+  } else {
+    addWall(parent, wallMat, depth, height, WALL_THICKNESS, xCenter, height / 2, z1);
+  }
 
   // -Z jamb / corner wall
   if (cornerSide) {
@@ -379,18 +405,10 @@ function createWallOpening(options: {
     zCenter,
   );
 
-  // Baseboard along vestibule side walls
-  addWall(
-    parent,
-    trimMat,
-    depth,
-    BASEBOARD_HEIGHT,
-    BASEBOARD_DEPTH,
-    xCenter,
-    BASEBOARD_HEIGHT / 2,
-    z1 - WALL_THICKNESS / 2 - BASEBOARD_DEPTH / 2,
-  );
-  if (!cornerSide) {
+  if (withStairs) {
+    createExteriorStair(parent, wallMat, trimMat);
+  } else {
+    // Baseboard along vestibule side walls
     addWall(
       parent,
       trimMat,
@@ -399,9 +417,132 @@ function createWallOpening(options: {
       BASEBOARD_DEPTH,
       xCenter,
       BASEBOARD_HEIGHT / 2,
-      z0 + WALL_THICKNESS / 2 + BASEBOARD_DEPTH / 2,
+      z1 - WALL_THICKNESS / 2 - BASEBOARD_DEPTH / 2,
     );
+    if (!cornerSide) {
+      addWall(
+        parent,
+        trimMat,
+        depth,
+        BASEBOARD_HEIGHT,
+        BASEBOARD_DEPTH,
+        xCenter,
+        BASEBOARD_HEIGHT / 2,
+        z0 + WALL_THICKNESS / 2 + BASEBOARD_DEPTH / 2,
+      );
+    }
   }
+}
+
+function createExteriorStair(
+  parent: THREE.Group,
+  wallMat: THREE.Material,
+  trimMat: THREE.Material,
+) {
+  const stairMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe8e4dc,
+    roughness: 0.55,
+    metalness: 0.05,
+    clearcoat: 0.2,
+    clearcoatRoughness: 0.4,
+    envMapIntensity: 0.5,
+  });
+
+  // Against the long wall outside the room (inside the vestibule)
+  const xRoom = -HALF_W - 0.02;
+  const xOuter = xRoom - STAIR_WIDTH;
+  const xCenter = (xRoom + xOuter) / 2;
+
+  // Under-stair bulkhead triangle in YZ, extruded across stair width in X
+  // Vertices under the 45° soffit: (z0,0), (z1,0), (z1,rise)
+  const x0 = xOuter;
+  const x1 = xRoom;
+  const z0 = STAIR_START_Z;
+  const z1 = STAIR_END_Z;
+  const y0 = 0;
+  const y1 = STAIR_RISE;
+  const positions = new Float32Array([
+    // front face (toward vestibule / -X outer)
+    x0, y0, z0,  x0, y0, z1,  x0, y1, z1,
+    // back face (toward room wall)
+    x1, y0, z0,  x1, y1, z1,  x1, y0, z1,
+    // floor
+    x0, y0, z0,  x1, y0, z0,  x1, y0, z1,
+    x0, y0, z0,  x1, y0, z1,  x0, y0, z1,
+    // vertical end at stair top
+    x0, y0, z1,  x1, y0, z1,  x1, y1, z1,
+    x0, y0, z1,  x1, y1, z1,  x0, y1, z1,
+    // angled soffit face
+    x0, y0, z0,  x0, y1, z1,  x1, y1, z1,
+    x0, y0, z0,  x1, y1, z1,  x1, y0, z0,
+  ]);
+  const underGeo = new THREE.BufferGeometry();
+  underGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  underGeo.computeVertexNormals();
+  const underMesh = new THREE.Mesh(underGeo, wallMat);
+  underMesh.castShadow = true;
+  underMesh.receiveShadow = true;
+  parent.add(underMesh);
+
+  // Visible angled wall panel on the vestibule face (follows the staircase)
+  const hypo = STAIR_RISE * Math.SQRT2;
+  const angledWall = new THREE.Mesh(
+    new THREE.BoxGeometry(WALL_THICKNESS, 0.05, hypo),
+    wallMat,
+  );
+  angledWall.rotation.x = -Math.PI / 4;
+  angledWall.position.set(xOuter - WALL_THICKNESS / 2, STAIR_RISE / 2, z0 + STAIR_RUN / 2);
+  angledWall.castShadow = true;
+  angledWall.receiveShadow = true;
+  parent.add(angledWall);
+
+  // Steps: equal riser/tread for true 45°
+  const stepCount = Math.max(8, Math.round(STAIR_RISE / (8 * IN)));
+  const riser = STAIR_RISE / stepCount;
+  const tread = STAIR_RUN / stepCount;
+  for (let i = 0; i < stepCount; i++) {
+    const stepZ0 = z0 + i * tread;
+    const stepY = (i + 1) * riser;
+    const treadMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(STAIR_WIDTH, 0.045, tread * 0.96),
+      stairMat,
+    );
+    treadMesh.position.set(xCenter, stepY - 0.022, stepZ0 + tread / 2);
+    treadMesh.castShadow = true;
+    treadMesh.receiveShadow = true;
+    parent.add(treadMesh);
+
+    const riserMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(STAIR_WIDTH, riser, 0.04),
+      stairMat,
+    );
+    riserMesh.position.set(xCenter, stepY - riser / 2, stepZ0 + 0.02);
+    riserMesh.castShadow = true;
+    riserMesh.receiveShadow = true;
+    parent.add(riserMesh);
+  }
+
+  // Top landing at the far end of the 8' opening
+  const landing = new THREE.Mesh(
+    new THREE.BoxGeometry(STAIR_WIDTH, 0.05, 0.35),
+    stairMat,
+  );
+  landing.position.set(xCenter, STAIR_RISE + 0.025, z1 - 0.15);
+  landing.castShadow = true;
+  landing.receiveShadow = true;
+  parent.add(landing);
+
+  // Baseboard only on the flat 32" approach near the short wall
+  addWall(
+    parent,
+    trimMat,
+    DOOR_DEPTH,
+    BASEBOARD_HEIGHT,
+    BASEBOARD_DEPTH,
+    -HALF_W - DOOR_DEPTH / 2,
+    BASEBOARD_HEIGHT / 2,
+    Z_MIN + WALL_THICKNESS / 2 + BASEBOARD_DEPTH / 2,
+  );
 }
 
 function createBaseboards(parent: THREE.Group, trimMat: THREE.Material) {
@@ -548,6 +689,7 @@ function createRoom(): THREE.Group {
     depth: DOOR_DEPTH,
     height: DOOR_HEIGHT,
     cornerSide: true,
+    withStairs: true,
   });
 
   createWallOpening({
@@ -845,7 +987,17 @@ function updateCar(delta: number) {
         DOOR_Z0 + doorMargin,
         DOOR_Z1 - doorMargin,
       );
-      car.position.x = THREE.MathUtils.clamp(car.position.x, DOOR_X0 + doorMargin, maxX);
+      // Keep the robot out of the exterior stair volume along the long wall
+      const stairInnerX = -HALF_W - STAIR_WIDTH;
+      if (car.position.z >= STAIR_START_Z) {
+        car.position.x = THREE.MathUtils.clamp(
+          car.position.x,
+          DOOR_X0 + doorMargin,
+          Math.min(maxX, stairInnerX - doorMargin),
+        );
+      } else {
+        car.position.x = THREE.MathUtils.clamp(car.position.x, DOOR_X0 + doorMargin, maxX);
+      }
     } else {
       car.position.z = THREE.MathUtils.clamp(
         car.position.z,
