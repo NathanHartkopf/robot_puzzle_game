@@ -2,6 +2,7 @@ import "./style.css";
 import * as THREE from "three";
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   createBlackMatteMaterial,
   createPaintedWallMaterial,
@@ -560,56 +561,55 @@ function createProjectorWallPaneling(parent: THREE.Group) {
   // Interior face of the -X wall (facing into the room)
   const faceX = -HALF_W + WALL_THICKNESS / 2;
 
-  const feltMat = new THREE.MeshPhysicalMaterial({
+  // Cheap materials — no clearcoat/sheen; panel does not cast shadows
+  const feltMat = new THREE.MeshStandardMaterial({
     color: 0x0a0a0a,
-    roughness: 0.92,
+    roughness: 0.95,
     metalness: 0.0,
-    envMapIntensity: 0.15,
+    envMapIntensity: 0.12,
   });
 
-  const woodMat = new THREE.MeshPhysicalMaterial({
+  const woodMat = new THREE.MeshStandardMaterial({
     color: 0xb08448,
-    roughness: 0.48,
+    roughness: 0.52,
     metalness: 0.0,
-    clearcoat: 0.25,
-    clearcoatRoughness: 0.35,
-    sheen: 0.28,
-    sheenColor: new THREE.Color(0xa87840),
-    sheenRoughness: 0.38,
-    envMapIntensity: 0.7,
+    envMapIntensity: 0.55,
   });
 
-  // Black acoustic felt backing
+  // Black acoustic felt backing (single slab)
   const backing = new THREE.Mesh(
     new THREE.BoxGeometry(0.02, panelHeight, wallLength - 0.02),
     feltMat,
   );
   backing.position.set(faceX + 0.01, panelBottom + panelHeight / 2, zCenter);
+  backing.castShadow = false;
   backing.receiveShadow = true;
   parent.add(backing);
 
-  // Fit as many 1/2" slats with 1/2" gaps as will fit, centered on the wall
+  // Fit as many 1/2" slats with 1/2" gaps as will fit, centered on the wall.
+  // Merge into one BufferGeometry so we pay one draw call and no per-slat shadow cost.
   const maxStrips = Math.floor((wallLength + SLAT_GAP) / SLAT_PITCH);
   const usedSpan = maxStrips * SLAT_WIDTH + (maxStrips - 1) * SLAT_GAP;
   const zStart = zCenter - usedSpan / 2;
+  const slatX = faceX + 0.02 + SLAT_THICKNESS / 2;
+  const slatY = panelBottom + panelHeight / 2;
 
-  const slatGeo = new THREE.BoxGeometry(SLAT_THICKNESS, panelHeight, SLAT_WIDTH);
-  const slats = new THREE.InstancedMesh(slatGeo, woodMat, maxStrips);
-  slats.castShadow = true;
-  slats.receiveShadow = true;
-
-  const dummy = new THREE.Object3D();
+  const parts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < maxStrips; i++) {
     const z = zStart + SLAT_WIDTH / 2 + i * SLAT_PITCH;
-    dummy.position.set(
-      faceX + 0.02 + SLAT_THICKNESS / 2,
-      panelBottom + panelHeight / 2,
-      z,
-    );
-    dummy.updateMatrix();
-    slats.setMatrixAt(i, dummy.matrix);
+    const part = new THREE.BoxGeometry(SLAT_THICKNESS, panelHeight, SLAT_WIDTH);
+    part.translate(slatX, slatY, z);
+    parts.push(part);
   }
-  slats.instanceMatrix.needsUpdate = true;
+
+  const merged = mergeGeometries(parts, false);
+  for (const part of parts) part.dispose();
+  if (!merged) return;
+
+  const slats = new THREE.Mesh(merged, woodMat);
+  slats.castShadow = false;
+  slats.receiveShadow = true;
+  slats.frustumCulled = true;
   parent.add(slats);
 }
 
