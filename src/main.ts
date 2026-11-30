@@ -72,6 +72,54 @@ const SLAT_PITCH = SLAT_WIDTH + SLAT_GAP;
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
+const stage = document.createElement("div");
+stage.className = "stage";
+app.appendChild(stage);
+
+const camBar = document.createElement("div");
+camBar.className = "cam-bar";
+camBar.innerHTML = `
+  <button type="button" class="cam-btn is-active" data-cam="driver" aria-label="Driver camera" title="Driver">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M5 11 6.5 7.2A2 2 0 0 1 8.4 6h7.2a2 2 0 0 1 1.9 1.2L19 11h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1.1a2.5 2.5 0 0 1-4.8 0H9.9a2.5 2.5 0 0 1-4.8 0H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zm2.6-3.5L6.7 11h10.6l-1.9-3.5zM7.5 16a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3m9 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3"/>
+    </svg>
+  </button>
+  <button type="button" class="cam-btn" data-cam="ptz0" aria-label="Ceiling camera 1" title="PTZ A">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M12 5c4.4 0 8.2 2.7 9.8 6.7a1 1 0 0 1 0 .6C20.2 16.3 16.4 19 12 19s-8.2-2.7-9.8-6.7a1 1 0 0 1 0-.6C3.8 7.7 7.6 5 12 5m0 2a7.8 7.8 0 0 0-7.1 4.5A7.8 7.8 0 0 0 12 17a7.8 7.8 0 0 0 7.1-4.5A7.8 7.8 0 0 0 12 7m0 2.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6"/>
+    </svg>
+    <span class="cam-idx">1</span>
+  </button>
+  <button type="button" class="cam-btn" data-cam="ptz1" aria-label="Ceiling camera 2" title="PTZ B">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d="M12 5c4.4 0 8.2 2.7 9.8 6.7a1 1 0 0 1 0 .6C20.2 16.3 16.4 19 12 19s-8.2-2.7-9.8-6.7a1 1 0 0 1 0-.6C3.8 7.7 7.6 5 12 5m0 2a7.8 7.8 0 0 0-7.1 4.5A7.8 7.8 0 0 0 12 17a7.8 7.8 0 0 0 7.1-4.5A7.8 7.8 0 0 0 12 7m0 2.5a3 3 0 1 1 0 6 3 3 0 0 1 0-6"/>
+    </svg>
+    <span class="cam-idx">2</span>
+  </button>
+`;
+stage.appendChild(camBar);
+
+const videoShell = document.createElement("div");
+videoShell.className = "video-shell";
+stage.appendChild(videoShell);
+
+const ptzPad = document.createElement("div");
+ptzPad.className = "ptz-chrome";
+ptzPad.innerHTML = `
+  <button type="button" class="ptz-edge ptz-up" data-ptz="up" aria-label="Pan up">▲</button>
+  <button type="button" class="ptz-edge ptz-left" data-ptz="left" aria-label="Pan left">◀</button>
+  <div class="video-slot"></div>
+  <button type="button" class="ptz-edge ptz-right" data-ptz="right" aria-label="Pan right">▶</button>
+  <div class="ptz-zoom">
+    <button type="button" data-ptz="zoomin" aria-label="Zoom in">＋</button>
+    <button type="button" data-ptz="zoomout" aria-label="Zoom out">－</button>
+  </div>
+  <button type="button" class="ptz-edge ptz-down" data-ptz="down" aria-label="Pan down">▼</button>
+`;
+videoShell.appendChild(ptzPad);
+
+const videoSlot = ptzPad.querySelector<HTMLDivElement>(".video-slot")!;
+
 const hud = document.createElement("div");
 hud.className = "hud";
 hud.textContent = "12×31′ room · 7′ + 8″ rafters";
@@ -80,12 +128,6 @@ app.appendChild(hud);
 const topActions = document.createElement("div");
 topActions.className = "top-actions";
 app.appendChild(topActions);
-
-const cameraToggle = document.createElement("button");
-cameraToggle.type = "button";
-cameraToggle.className = "camera-toggle";
-cameraToggle.textContent = "Ceiling Cam";
-topActions.appendChild(cameraToggle);
 
 const freeCamToggle = document.createElement("button");
 freeCamToggle.type = "button";
@@ -107,19 +149,6 @@ activateBtn.textContent = "Activate";
 activateBtn.disabled = true;
 activateBtn.hidden = true;
 topActions.appendChild(activateBtn);
-
-const ptzPad = document.createElement("div");
-ptzPad.className = "ptz-pad";
-ptzPad.hidden = true;
-ptzPad.innerHTML = `
-  <button type="button" data-ptz="up" aria-label="Pan up">▲</button>
-  <button type="button" data-ptz="left" aria-label="Pan left">◀</button>
-  <button type="button" data-ptz="down" aria-label="Pan down">▼</button>
-  <button type="button" data-ptz="right" aria-label="Pan right">▶</button>
-  <button type="button" data-ptz="zoomin" aria-label="Zoom in">＋</button>
-  <button type="button" data-ptz="zoomout" aria-label="Zoom out">－</button>
-`;
-app.appendChild(ptzPad);
 
 const controls = document.createElement("div");
 controls.className = "controls";
@@ -188,7 +217,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.2925;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.domElement.classList.add("viewport");
-app.appendChild(renderer.domElement);
+videoSlot.appendChild(renderer.domElement);
 
 /** FPV-only film grain (ceiling cam stays clean) */
 const fpvComposer = new EffectComposer(renderer);
@@ -227,22 +256,35 @@ function updateFilmGrainStutter(delta: number) {
     grainStutterValue;
 }
 
+const CAM_BAR_H = 48;
+const PTZ_EDGE = 44;
+const PTZ_ZOOM_W = 44;
+const STAGE_PAD = 12;
+
 function layoutViewport() {
-  const winW = window.innerWidth;
-  const winH = window.innerHeight;
-  const winAspect = winW / winH;
+  const ptzOn = cameraMode === "ceiling";
+  const chromeX = ptzOn ? PTZ_EDGE * 2 + PTZ_ZOOM_W : 0;
+  const chromeY = ptzOn ? PTZ_EDGE * 2 : 0;
+  const availW = Math.max(160, window.innerWidth - STAGE_PAD * 2 - chromeX);
+  const availH = Math.max(
+    120,
+    window.innerHeight - STAGE_PAD * 2 - CAM_BAR_H - chromeY,
+  );
+  const availAspect = availW / availH;
   let cssW: number;
   let cssH: number;
-  if (winAspect > VIEW_ASPECT) {
-    cssH = winH;
-    cssW = winH * VIEW_ASPECT;
+  if (availAspect > VIEW_ASPECT) {
+    cssH = availH;
+    cssW = availH * VIEW_ASPECT;
   } else {
-    cssW = winW;
-    cssH = winW / VIEW_ASPECT;
+    cssW = availW;
+    cssH = availW / VIEW_ASPECT;
   }
   const canvas = renderer.domElement;
   canvas.style.width = `${cssW}px`;
   canvas.style.height = `${cssH}px`;
+  stage.style.width = `${cssW + chromeX}px`;
+  stage.classList.toggle("is-ptz", ptzOn);
 }
 
 layoutViewport();
@@ -1808,6 +1850,18 @@ function updateCamera(delta = 0) {
   hud.textContent = `${ptz.name} · ${followLabel} · ${zoom.toFixed(1)}×`;
 }
 
+function syncCamBar() {
+  const active =
+    cameraMode === "driver"
+      ? "driver"
+      : activePtzIndex === 0
+        ? "ptz0"
+        : "ptz1";
+  camBar.querySelectorAll<HTMLButtonElement>(".cam-btn").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.cam === active);
+  });
+}
+
 function refreshCeilingHud() {
   const ptz = activePtz();
   const followLabel = ceilingFollow ? "tracking" : "free";
@@ -1816,10 +1870,8 @@ function refreshCeilingHud() {
   freeCamToggle.hidden = false;
   freeCamToggle.textContent = ceilingFollow ? "Free Cam" : "Follow Car";
   freeCamToggle.classList.toggle("is-free", !ceilingFollow);
-  ptzPad.hidden = ceilingFollow;
-  cameraToggle.textContent =
-    activePtzIndex === 0 ? "Ceiling Cam B" : "Driver Cam";
-  cameraToggle.classList.add("is-ceiling");
+  syncCamBar();
+  layoutViewport();
 }
 
 function setCameraMode(mode: CameraMode) {
@@ -1828,49 +1880,70 @@ function setCameraMode(mode: CameraMode) {
     ceilingFollow = true;
     freeCamToggle.hidden = true;
     freeCamToggle.classList.remove("is-free");
-    ptzPad.hidden = true;
-    cameraToggle.textContent = "Ceiling Cam";
-    cameraToggle.classList.remove("is-ceiling");
     hud.textContent = "12×31′ room · 7′ + 8″ rafters";
+    syncCamBar();
+    layoutViewport();
   } else {
     refreshCeilingHud();
   }
 }
 
+function enterFreeAim() {
+  if (!ceilingFollow) return;
+  ceilingFollow = false;
+  const ptz = activePtz();
+  initFreeAimFromPoint(
+    ptz,
+    new THREE.Vector3(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z),
+  );
+  ptz.freeFov = ceilingCamera.fov;
+}
+
+function selectCameraView(view: "driver" | "ptz0" | "ptz1") {
+  if (view === "driver") {
+    setCameraMode("driver");
+    return;
+  }
+  activePtzIndex = view === "ptz0" ? 0 : 1;
+  ceilingFollow = false;
+  const ptz = activePtz();
+  initFreeAimFromPoint(
+    ptz,
+    new THREE.Vector3(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z),
+  );
+  ptz.freeFov = CEILING_CAM_FOV_WIDE;
+  setCameraMode("ceiling");
+}
+
 function cycleCameraView() {
   if (cameraMode === "driver") {
-    activePtzIndex = 0;
-    ceilingFollow = true;
-    setCameraMode("ceiling");
+    selectCameraView("ptz0");
     return;
   }
   if (activePtzIndex === 0) {
-    activePtzIndex = 1;
-    ceilingFollow = true;
-    refreshCeilingHud();
+    selectCameraView("ptz1");
     return;
   }
-  setCameraMode("driver");
+  selectCameraView("driver");
 }
 
 function toggleFreeCam() {
   if (cameraMode !== "ceiling") return;
-  ceilingFollow = !ceilingFollow;
-  if (!ceilingFollow) {
-    const ptz = activePtz();
-    initFreeAimFromPoint(
-      ptz,
-      new THREE.Vector3(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z),
-    );
-    ptz.freeFov = ceilingCamera.fov;
+  if (ceilingFollow) {
+    enterFreeAim();
+  } else {
+    ceilingFollow = true;
   }
   refreshCeilingHud();
 }
 
-cameraToggle.addEventListener("pointerdown", (event) => {
-  if (event.pointerType === "mouse" && event.button !== 0) return;
-  event.preventDefault();
-  scheduleControl(() => cycleCameraView());
+camBar.querySelectorAll<HTMLButtonElement>(".cam-btn").forEach((button) => {
+  button.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    const view = button.dataset.cam as "driver" | "ptz0" | "ptz1";
+    scheduleControl(() => selectCameraView(view));
+  });
 });
 
 freeCamToggle.addEventListener("pointerdown", (event) => {
@@ -1884,6 +1957,10 @@ ptzPad.querySelectorAll<HTMLButtonElement>("button[data-ptz]").forEach((button) 
   button.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     event.preventDefault();
+    if (ceilingFollow) {
+      enterFreeAim();
+      refreshCeilingHud();
+    }
     ptzPadHeld[action].add(event.pointerId);
     button.classList.add("is-active");
   });
