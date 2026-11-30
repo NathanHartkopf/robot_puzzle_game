@@ -102,7 +102,7 @@ renderer.setSize(VIEW_WIDTH, VIEW_HEIGHT, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.BasicShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.85;
+renderer.toneMappingExposure = 0.78;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.domElement.classList.add("viewport");
 app.appendChild(renderer.domElement);
@@ -127,7 +127,7 @@ function layoutViewport() {
 
 layoutViewport();
 
-const hemi = new THREE.HemisphereLight(0xfff0dd, 0x6a5644, 0.16);
+const hemi = new THREE.HemisphereLight(0xfff0dd, 0x6a5644, 0.13);
 scene.add(hemi);
 
 const DISC_DIAMETER = 2 * IN;
@@ -141,7 +141,7 @@ async function loadEnvironment() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envMap = pmrem.fromEquirectangular(envTex).texture;
   scene.environment = envMap;
-  scene.environmentIntensity = 0.22;
+  scene.environmentIntensity = 0.18;
   envTex.dispose();
   pmrem.dispose();
 }
@@ -151,7 +151,7 @@ function createCeilingDiscLights(parent: THREE.Group) {
   const lensMat = new THREE.MeshStandardMaterial({
     color: 0xfff8ee,
     emissive: new THREE.Color(0xffe2b0),
-    emissiveIntensity: 2.2,
+    emissiveIntensity: 1.8,
     roughness: 0.35,
     metalness: 0.0,
   });
@@ -194,14 +194,14 @@ function createCeilingDiscLights(parent: THREE.Group) {
   // 3 point lights cover the 24' bay (replaces 18 RectAreaLights)
   for (let i = 0; i < 3; i++) {
     const z = Z_MIN + ((i + 0.5) / 3) * ROOM_LENGTH_MAIN;
-    const point = new THREE.PointLight(0xfff0d8, 20, 13, 1.2);
+    const point = new THREE.PointLight(0xfff0d8, 16, 13, 1.2);
     point.position.set(0, ROOM_HEIGHT - 0.04, z);
     point.castShadow = false;
     parent.add(point);
   }
 
   // Single soft key for robot contact shadow on the floor
-  const key = new THREE.SpotLight(0xfff1df, 7, 11, Math.PI / 2.5, 0.7, 1.2);
+  const key = new THREE.SpotLight(0xfff1df, 5.5, 11, Math.PI / 2.5, 0.7, 1.2);
   key.position.set(0, ROOM_HEIGHT - 0.05, ROOM_CENTER_Z - ROOM_EXTENSION / 2);
   key.target.position.set(0, 0, ROOM_CENTER_Z - ROOM_EXTENSION / 2);
   key.castShadow = true;
@@ -214,7 +214,7 @@ function createCeilingDiscLights(parent: THREE.Group) {
   parent.add(key);
 
   // Gentle fill for the unlit 7' extension bay
-  const extensionFill = new THREE.SpotLight(0xffe8c8, 3.5, 12, Math.PI / 2.4, 0.8, 1.4);
+  const extensionFill = new THREE.SpotLight(0xffe8c8, 2.8, 12, Math.PI / 2.4, 0.8, 1.4);
   extensionFill.position.set(0, ROOM_HEIGHT - 0.05, Z_MAX - 1.5);
   extensionFill.target.position.set(0, 0, Z_MAX - 2.5);
   extensionFill.castShadow = false;
