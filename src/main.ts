@@ -48,36 +48,69 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 app.appendChild(renderer.domElement);
 
-const hemi = new THREE.HemisphereLight(0xfff6ea, 0x8a735c, 0.7);
+const hemi = new THREE.HemisphereLight(0xfff4e6, 0x7a6550, 0.28);
 scene.add(hemi);
 
-const ceilingLight = new THREE.DirectionalLight(0xfff3e4, 1.35);
-ceilingLight.position.set(1.2, ROOM_HEIGHT - 0.1, 0.8);
-ceilingLight.target.position.set(0, 0, 0);
-ceilingLight.castShadow = true;
-ceilingLight.shadow.mapSize.set(2048, 2048);
-ceilingLight.shadow.bias = -0.00015;
-ceilingLight.shadow.normalBias = 0.02;
-ceilingLight.shadow.camera.near = 0.1;
-ceilingLight.shadow.camera.far = ROOM_HEIGHT + 2;
-ceilingLight.shadow.camera.left = -HALF_W;
-ceilingLight.shadow.camera.right = HALF_W;
-ceilingLight.shadow.camera.top = HALF_L;
-ceilingLight.shadow.camera.bottom = -HALF_L;
-scene.add(ceilingLight);
-scene.add(ceilingLight.target);
+const DISC_DIAMETER = 2 * IN;
+const DISC_RADIUS = DISC_DIAMETER / 2;
+const LIGHT_COLS = 3;
+const LIGHT_ROWS = 6;
 
-const fill = new THREE.PointLight(0xffe0b8, 0.55, 22);
-fill.position.set(-1.4, ROOM_HEIGHT * 0.65, -2.2);
-scene.add(fill);
+function createCeilingDiscLights(parent: THREE.Group) {
+  const lensMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8ee,
+    emissive: new THREE.Color(0xffe8c4),
+    emissiveIntensity: 2.8,
+    roughness: 0.22,
+    metalness: 0.05,
+  });
+  const bezelMat = new THREE.MeshStandardMaterial({
+    color: 0xcfc6b8,
+    roughness: 0.45,
+    metalness: 0.7,
+  });
 
-const rim = new THREE.PointLight(0xffd7a8, 0.28, 18);
-rim.position.set(1.6, ROOM_HEIGHT * 0.55, 3.5);
-scene.add(rim);
+  const lensGeo = new THREE.CylinderGeometry(DISC_RADIUS * 0.92, DISC_RADIUS * 0.92, 0.006, 32);
+  const bezelGeo = new THREE.CylinderGeometry(DISC_RADIUS, DISC_RADIUS, 0.004, 32);
+
+  for (let row = 0; row < LIGHT_ROWS; row++) {
+    for (let col = 0; col < LIGHT_COLS; col++) {
+      const x = -HALF_W + ((col + 0.5) / LIGHT_COLS) * ROOM_WIDTH;
+      const z = -HALF_L + ((row + 0.5) / LIGHT_ROWS) * ROOM_LENGTH;
+      const y = ROOM_HEIGHT - 0.008;
+
+      const fixture = new THREE.Group();
+      fixture.position.set(x, y, z);
+
+      const bezel = new THREE.Mesh(bezelGeo, bezelMat);
+      bezel.position.y = 0.001;
+      fixture.add(bezel);
+
+      const lens = new THREE.Mesh(lensGeo, lensMat);
+      lens.position.y = -0.002;
+      fixture.add(lens);
+
+      const light = new THREE.PointLight(0xfff1df, 1.05, 4.8, 2);
+      light.position.set(0, -0.04, 0);
+      // One central fixture casts soft shadows for the robot
+      if (row === 2 && col === 1) {
+        light.castShadow = true;
+        light.shadow.mapSize.set(1024, 1024);
+        light.shadow.bias = -0.0002;
+        light.shadow.normalBias = 0.015;
+        light.shadow.camera.near = 0.05;
+        light.shadow.camera.far = ROOM_HEIGHT + 1;
+      }
+      fixture.add(light);
+
+      parent.add(fixture);
+    }
+  }
+}
 
 function createRoom(): THREE.Group {
   const room = new THREE.Group();
@@ -134,6 +167,8 @@ function createRoom(): THREE.Group {
     wall.castShadow = true;
     room.add(wall);
   }
+
+  createCeilingDiscLights(room);
 
   return room;
 }
