@@ -343,13 +343,100 @@ body.is-portrait canvas.viewport {
   bottom: 28px;
   transform: translateX(-50%);
   display: grid;
-  grid-template-columns: repeat(4, minmax(72px, 1fr));
-  gap: 10px;
   z-index: 10;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   touch-action: none;
+}
+
+/* Landscape: drive row + laser/activate docked top-right */
+body:not(.is-portrait) .controls {
+  grid-template-columns: repeat(4, minmax(72px, 1fr));
+  grid-template-areas: "up down left right";
+  gap: 10px;
+}
+
+body:not(.is-portrait) .ctrl-up { grid-area: up; }
+body:not(.is-portrait) .ctrl-down { grid-area: down; }
+body:not(.is-portrait) .ctrl-left { grid-area: left; }
+body:not(.is-portrait) .ctrl-right { grid-area: right; }
+body:not(.is-portrait) .ctrl-pad { display: none; }
+
+body:not(.is-portrait) .laser-toggle,
+body:not(.is-portrait) .activate-toggle {
+  position: fixed;
+  right: 18px;
+  left: auto;
+  bottom: auto;
+  width: auto;
+  min-width: 110px;
+  transform: none;
+}
+
+body:not(.is-portrait) .laser-toggle {
+  top: 18px;
+}
+
+body:not(.is-portrait) .activate-toggle {
+  top: 70px;
+}
+
+body:not(.is-portrait) .activate-toggle[hidden] {
+  display: none !important;
+}
+
+body:not(.is-portrait) .label-arrow,
+body:not(.is-portrait) .label-short {
+  display: none;
+}
+
+body:not(.is-portrait) .label-full {
+  display: inline;
+}
+
+/* Portrait: D-pad quad with laser / activate in top corners */
+body.is-portrait .controls {
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom, 0px));
+  width: min(280px, calc(100vw - 24px));
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 64px);
+  grid-template-areas:
+    "laser up activate"
+    "left pad right"
+    ". down .";
+  gap: 8px;
+}
+
+body.is-portrait .ctrl-up { grid-area: up; }
+body.is-portrait .ctrl-down { grid-area: down; }
+body.is-portrait .ctrl-left { grid-area: left; }
+body.is-portrait .ctrl-right { grid-area: right; }
+body.is-portrait .ctrl-pad { grid-area: pad; }
+body.is-portrait .laser-toggle { grid-area: laser; }
+body.is-portrait .activate-toggle { grid-area: activate; }
+
+body.is-portrait .ctrl-pad {
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+body.is-portrait .label-full {
+  display: none;
+}
+
+body.is-portrait .label-arrow,
+body.is-portrait .label-short {
+  display: inline;
+}
+
+body.is-portrait .activate-toggle[hidden] {
+  visibility: hidden;
+  pointer-events: none;
+  display: block !important;
+  opacity: 0;
 }
 
 .controls button {
@@ -372,6 +459,20 @@ body.is-portrait canvas.viewport {
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+body.is-portrait .controls button {
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  font-size: 22px;
+  border-radius: 16px;
+}
+
+body.is-portrait .ctrl-corner {
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
 }
 
 .controls button *,
@@ -417,6 +518,21 @@ body.is-portrait canvas.viewport {
   flex-direction: column;
   gap: 8px;
   align-items: stretch;
+  pointer-events: none;
+}
+
+.top-actions > * {
+  pointer-events: auto;
+}
+
+/* Keep Free Cam clear of laser/activate in landscape */
+body:not(.is-portrait) .top-actions {
+  right: 140px;
+}
+
+body.is-portrait .top-actions {
+  right: 10px;
+  top: 10px;
 }
 
 .free-cam-toggle,
@@ -470,20 +586,9 @@ body.is-portrait canvas.viewport {
 }
 
 @media (max-width: 520px) {
-  .controls {
-    width: calc(100% - 24px);
-    grid-template-columns: repeat(2, 1fr);
-    bottom: 18px;
-  }
-
   .hud {
     top: 10px;
     left: 10px;
     font-size: 12px;
-  }
-
-  .top-actions {
-    top: 10px;
-    right: 10px;
   }
 }

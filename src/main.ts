@@ -134,29 +134,40 @@ freeCamToggle.textContent = "Free Cam";
 freeCamToggle.hidden = true;
 topActions.appendChild(freeCamToggle);
 
-const laserToggle = document.createElement("button");
-laserToggle.type = "button";
-laserToggle.className = "laser-toggle";
-laserToggle.textContent = "Laser On";
-topActions.appendChild(laserToggle);
-
-const activateBtn = document.createElement("button");
-activateBtn.type = "button";
-activateBtn.className = "activate-toggle";
-activateBtn.textContent = "Activate";
-activateBtn.disabled = true;
-activateBtn.hidden = true;
-topActions.appendChild(activateBtn);
-
 const controls = document.createElement("div");
 controls.className = "controls";
 controls.innerHTML = `
-  <button type="button" data-action="forward">Forward</button>
-  <button type="button" data-action="backward">Backward</button>
-  <button type="button" data-action="left">Rotate Left</button>
-  <button type="button" data-action="right">Rotate Right</button>
+  <button type="button" class="laser-toggle ctrl-corner" data-ctrl="laser" aria-label="Laser">
+    <span class="label-full">Laser On</span>
+    <span class="label-short" aria-hidden="true">Laser</span>
+  </button>
+  <button type="button" class="ctrl-drive ctrl-up" data-action="forward" aria-label="Forward">
+    <span class="label-full">Forward</span>
+    <span class="label-arrow" aria-hidden="true">▲</span>
+  </button>
+  <button type="button" class="activate-toggle ctrl-corner" data-ctrl="activate" aria-label="Activate" hidden disabled>
+    <span class="label-full">Activate</span>
+    <span class="label-short" aria-hidden="true">Go</span>
+  </button>
+  <button type="button" class="ctrl-drive ctrl-left" data-action="left" aria-label="Rotate left">
+    <span class="label-full">Rotate Left</span>
+    <span class="label-arrow" aria-hidden="true">◀</span>
+  </button>
+  <div class="ctrl-pad" aria-hidden="true"></div>
+  <button type="button" class="ctrl-drive ctrl-right" data-action="right" aria-label="Rotate right">
+    <span class="label-full">Rotate Right</span>
+    <span class="label-arrow" aria-hidden="true">▶</span>
+  </button>
+  <button type="button" class="ctrl-drive ctrl-down" data-action="backward" aria-label="Backward">
+    <span class="label-full">Backward</span>
+    <span class="label-arrow" aria-hidden="true">▼</span>
+  </button>
 `;
 app.appendChild(controls);
+
+const laserToggle = controls.querySelector<HTMLButtonElement>(".laser-toggle")!;
+const activateBtn = controls.querySelector<HTMLButtonElement>(".activate-toggle")!;
+const laserLabelFull = laserToggle.querySelector<HTMLSpanElement>(".label-full")!;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xc9d4e3);
@@ -2241,8 +2252,12 @@ function setLaserOn(on: boolean) {
   laser.beam.visible = on;
   laser.spot.visible = on;
   laser.diodeMat.emissiveIntensity = on ? 2.4 : 0;
-  laserToggle.textContent = on ? "Laser Off" : "Laser On";
+  laserLabelFull.textContent = on ? "Laser Off" : "Laser On";
+  laserToggle.querySelector<HTMLSpanElement>(".label-short")!.textContent = on
+    ? "Off"
+    : "Laser";
   laserToggle.classList.toggle("is-on", on);
+  laserToggle.setAttribute("aria-pressed", on ? "true" : "false");
   setActivateAvailable(on);
   if (!on) {
     keypad.armedDigit = null;
