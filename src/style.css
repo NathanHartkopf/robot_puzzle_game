@@ -102,6 +102,40 @@ canvas.viewport {
   pointer-events: none;
 }
 
+.camera-toggle {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 10;
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(12, 16, 28, 0.72);
+  color: #f4f6fb;
+  border-radius: 12px;
+  padding: 12px 16px;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.camera-toggle:hover {
+  background: rgba(28, 36, 58, 0.88);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.camera-toggle.is-ceiling,
+.camera-toggle:active {
+  background: rgba(64, 120, 220, 0.75);
+  border-color: rgba(140, 180, 255, 0.85);
+}
+
 @media (max-width: 520px) {
   .controls {
     width: calc(100% - 24px);

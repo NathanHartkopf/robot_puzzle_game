@@ -73,6 +73,12 @@ hud.className = "hud";
 hud.textContent = "12×31′ room · 7′ + 8″ rafters";
 app.appendChild(hud);
 
+const cameraToggle = document.createElement("button");
+cameraToggle.type = "button";
+cameraToggle.className = "camera-toggle";
+cameraToggle.textContent = "Ceiling Cam";
+app.appendChild(cameraToggle);
+
 const controls = document.createElement("div");
 controls.className = "controls";
 controls.innerHTML = `
@@ -91,7 +97,20 @@ const VIEW_WIDTH = 1024;
 const VIEW_HEIGHT = 768;
 const VIEW_ASPECT = VIEW_WIDTH / VIEW_HEIGHT;
 
-const camera = new THREE.PerspectiveCamera(69, VIEW_ASPECT, 0.05, 50);
+const driverCamera = new THREE.PerspectiveCamera(69, VIEW_ASPECT, 0.05, 50);
+/** Fixed-zoom ceiling PTZ — pan/tilt only, no dolly */
+const CEILING_CAM_FOV = 40;
+const ceilingCamera = new THREE.PerspectiveCamera(CEILING_CAM_FOV, VIEW_ASPECT, 0.15, 60);
+
+type CameraMode = "driver" | "ceiling";
+let cameraMode: CameraMode = "driver";
+
+/** Corner opposite the stair entrance: +X / +Z (far from doorway) */
+const CEILING_CAM_MOUNT = new THREE.Vector3(
+  HALF_W - 0.28,
+  ROOM_HEIGHT - 0.1,
+  Z_MAX - 0.28,
+);
 
 const renderer = new THREE.WebGLRenderer({
   antialias: true,
@@ -867,6 +886,74 @@ const car = createCar();
 car.position.set(0, 0, Z_MIN + 1.2);
 scene.add(car);
 
+function createCeilingPanTiltCamera(): THREE.Group {
+  const rig = new THREE.Group();
+  rig.position.copy(CEILING_CAM_MOUNT);
+
+  const metal = new THREE.MeshStandardMaterial({
+    color: 0x2a2d33,
+    roughness: 0.45,
+    metalness: 0.75,
+    envMapIntensity: 0.5,
+  });
+  const dark = new THREE.MeshStandardMaterial({
+    color: 0x111317,
+    roughness: 0.55,
+    metalness: 0.4,
+  });
+  const lensGlass = new THREE.MeshStandardMaterial({
+    color: 0x1a222e,
+    roughness: 0.15,
+    metalness: 0.9,
+    envMapIntensity: 0.8,
+  });
+
+  // Ceiling plate + hang stem
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 20), metal);
+  plate.position.y = 0.06;
+  rig.add(plate);
+
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.1, 12), metal);
+  stem.position.y = 0.01;
+  rig.add(stem);
+
+  const panYaw = new THREE.Group();
+  panYaw.position.y = -0.04;
+  rig.add(panYaw);
+
+  const panHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.038, 0.028, 20), metal);
+  panYaw.add(panHousing);
+
+  const tiltPitch = new THREE.Group();
+  tiltPitch.position.y = -0.02;
+  panYaw.add(tiltPitch);
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.04, 0.07), dark);
+  body.position.z = 0.01;
+  tiltPitch.add(body);
+
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.045, 16), metal);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.z = 0.055;
+  tiltPitch.add(barrel);
+
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.014, 16), lensGlass);
+  lens.position.z = 0.078;
+  tiltPitch.add(lens);
+
+  for (const mesh of [plate, stem, panHousing, body, barrel, lens]) {
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+  }
+
+  rig.userData.panYaw = panYaw;
+  rig.userData.tiltPitch = tiltPitch;
+  return rig;
+}
+
+const ceilingRig = createCeilingPanTiltCamera();
+scene.add(ceilingRig);
+
 const input = {
   forward: false,
   backward: false,
@@ -882,6 +969,8 @@ const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT * 0.92, ROBOT_LENGTH
 const cameraLookLocal = new THREE.Vector3(0, ROBOT_HEIGHT * 0.85, 2);
 const cameraWorldPos = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
+const ceilingLookTarget = new THREE.Vector3();
+const ceilingLookDir = new THREE.Vector3();
 
 type DriveAction = keyof typeof input;
 
@@ -1072,18 +1161,66 @@ function updateCar(delta: number) {
   }
 }
 
-function updateCamera() {
-  cameraWorldPos.copy(cameraLocalOffset).applyQuaternion(car.quaternion).add(car.position);
-  cameraLookTarget.copy(cameraLookLocal).applyQuaternion(car.quaternion).add(car.position);
-  camera.position.copy(cameraWorldPos);
-  camera.lookAt(cameraLookTarget);
+function syncCeilingRigAim(target: THREE.Vector3) {
+  const panYaw = ceilingRig.userData.panYaw as THREE.Group;
+  const tiltPitch = ceilingRig.userData.tiltPitch as THREE.Group;
+  ceilingLookDir.subVectors(target, CEILING_CAM_MOUNT).normalize();
+  panYaw.rotation.y = Math.atan2(ceilingLookDir.x, ceilingLookDir.z);
+  tiltPitch.rotation.x = Math.atan2(
+    -ceilingLookDir.y,
+    Math.hypot(ceilingLookDir.x, ceilingLookDir.z),
+  );
 }
+
+function updateCamera() {
+  ceilingLookTarget.set(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z);
+  syncCeilingRigAim(ceilingLookTarget);
+
+  if (cameraMode === "driver") {
+    ceilingRig.visible = true;
+    cameraWorldPos.copy(cameraLocalOffset).applyQuaternion(car.quaternion).add(car.position);
+    cameraLookTarget.copy(cameraLookLocal).applyQuaternion(car.quaternion).add(car.position);
+    driverCamera.position.copy(cameraWorldPos);
+    driverCamera.lookAt(cameraLookTarget);
+  } else {
+    // Hide the PTZ body while looking through it; fixed FOV = fixed zoom
+    ceilingRig.visible = false;
+    ceilingCamera.position.copy(CEILING_CAM_MOUNT);
+    ceilingCamera.fov = CEILING_CAM_FOV;
+    ceilingCamera.updateProjectionMatrix();
+    ceilingCamera.lookAt(ceilingLookTarget);
+  }
+}
+
+function setCameraMode(mode: CameraMode) {
+  cameraMode = mode;
+  cameraToggle.textContent = mode === "driver" ? "Ceiling Cam" : "Driver Cam";
+  cameraToggle.classList.toggle("is-ceiling", mode === "ceiling");
+  hud.textContent =
+    mode === "driver"
+      ? "12×31′ room · 7′ + 8″ rafters"
+      : "Ceiling PTZ · fixed zoom · tracking robot";
+}
+
+cameraToggle.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.preventDefault();
+  setCameraMode(cameraMode === "driver" ? "ceiling" : "driver");
+});
+
+window.addEventListener("keydown", (event) => {
+  if (event.repeat) return;
+  if (event.key.toLowerCase() === "c") {
+    setCameraMode(cameraMode === "driver" ? "ceiling" : "driver");
+  }
+});
 
 function animate() {
   const delta = Math.min(clock.getDelta(), 0.05);
   updateCar(delta);
   updateCamera();
-  renderer.render(scene, camera);
+  const activeCamera = cameraMode === "driver" ? driverCamera : ceilingCamera;
+  renderer.render(scene, activeCamera);
   requestAnimationFrame(animate);
 }
 
