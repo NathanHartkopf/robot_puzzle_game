@@ -966,8 +966,9 @@ function createCar(): THREE.Group {
   const spotMat = new THREE.MeshBasicMaterial({
     color: 0xff6677,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.95,
     depthWrite: false,
+    depthTest: true,
     blending: THREE.AdditiveBlending,
   });
 
@@ -1013,7 +1014,8 @@ function createCar(): THREE.Group {
   laserBeam.renderOrder = 2;
   car.add(laserBeam);
 
-  const laserSpot = new THREE.Mesh(new THREE.CircleGeometry(0.012, 20), spotMat);
+  // Sphere (not a surface disc) so the hit reads as a full round dot from FPV
+  const laserSpot = new THREE.Mesh(new THREE.SphereGeometry(0.01, 14, 12), spotMat);
   laserSpot.visible = false;
   laserSpot.castShadow = false;
   laserSpot.renderOrder = 3;
@@ -1501,9 +1503,10 @@ function updateLaser() {
   );
   laser.beam.scale.set(1, length, 1);
 
-  // Spot sits on the hit surface, facing back along the beam
+  // Pull the dot slightly off the surface toward the laser to avoid z-fight
+  laserHitPoint.addScaledVector(laserDirWorld, -0.006);
   laser.spot.position.copy(car.worldToLocal(laserHitPoint.clone()));
-  laser.spot.lookAt(laser.tipLocal);
+  laser.spot.quaternion.identity();
 }
 
 laserToggle.addEventListener("pointerdown", (event) => {
