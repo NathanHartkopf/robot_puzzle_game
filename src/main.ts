@@ -1,5 +1,6 @@
 import "./style.css";
 import * as THREE from "three";
+import { createWarmLvpFloorMaterial } from "./woodFloor";
 
 const FT = 0.3048;
 const IN = FT / 12;
@@ -45,18 +46,24 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 app.appendChild(renderer.domElement);
 
-const hemi = new THREE.HemisphereLight(0xf4f7fb, 0x9aa6b5, 0.85);
+const hemi = new THREE.HemisphereLight(0xfff6ea, 0x8a735c, 0.7);
 scene.add(hemi);
 
-const ceilingLight = new THREE.DirectionalLight(0xffffff, 1.15);
-ceilingLight.position.set(0, ROOM_HEIGHT - 0.1, 0);
+const ceilingLight = new THREE.DirectionalLight(0xfff3e4, 1.35);
+ceilingLight.position.set(1.2, ROOM_HEIGHT - 0.1, 0.8);
 ceilingLight.target.position.set(0, 0, 0);
 ceilingLight.castShadow = true;
-ceilingLight.shadow.mapSize.set(1024, 1024);
+ceilingLight.shadow.mapSize.set(2048, 2048);
+ceilingLight.shadow.bias = -0.00015;
+ceilingLight.shadow.normalBias = 0.02;
 ceilingLight.shadow.camera.near = 0.1;
-ceilingLight.shadow.camera.far = ROOM_HEIGHT + 1;
+ceilingLight.shadow.camera.far = ROOM_HEIGHT + 2;
 ceilingLight.shadow.camera.left = -HALF_W;
 ceilingLight.shadow.camera.right = HALF_W;
 ceilingLight.shadow.camera.top = HALF_L;
@@ -64,34 +71,40 @@ ceilingLight.shadow.camera.bottom = -HALF_L;
 scene.add(ceilingLight);
 scene.add(ceilingLight.target);
 
-const fill = new THREE.PointLight(0xfff2e0, 0.45, 20);
-fill.position.set(0, ROOM_HEIGHT * 0.7, 0);
+const fill = new THREE.PointLight(0xffe0b8, 0.55, 22);
+fill.position.set(-1.4, ROOM_HEIGHT * 0.65, -2.2);
 scene.add(fill);
+
+const rim = new THREE.PointLight(0xffd7a8, 0.28, 18);
+rim.position.set(1.6, ROOM_HEIGHT * 0.55, 3.5);
+scene.add(rim);
 
 function createRoom(): THREE.Group {
   const room = new THREE.Group();
 
-  const floorMat = new THREE.MeshStandardMaterial({
-    color: 0xd8dee8,
-    roughness: 0.92,
-    metalness: 0.02,
-  });
+  const floorMat = createWarmLvpFloorMaterial(ROOM_WIDTH, ROOM_LENGTH);
   const wallMat = new THREE.MeshStandardMaterial({
-    color: 0xeef2f7,
-    roughness: 0.88,
+    color: 0xf3eee6,
+    roughness: 0.9,
     metalness: 0.01,
     side: THREE.DoubleSide,
   });
   const ceilingMat = new THREE.MeshStandardMaterial({
-    color: 0xf7f9fc,
+    color: 0xfaf7f2,
     roughness: 0.95,
     metalness: 0.01,
   });
 
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_LENGTH),
-    floorMat,
+  const floorGeo = new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_LENGTH, 1, 1);
+  floorGeo.setAttribute(
+    "uv2",
+    new THREE.BufferAttribute(
+      (floorGeo.attributes.uv as THREE.BufferAttribute).array,
+      2,
+    ),
   );
+
+  const floor = new THREE.Mesh(floorGeo, floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   room.add(floor);
@@ -121,15 +134,6 @@ function createRoom(): THREE.Group {
     wall.castShadow = true;
     room.add(wall);
   }
-
-  const grid = new THREE.GridHelper(
-    Math.max(ROOM_WIDTH, ROOM_LENGTH),
-    24,
-    0xb7c2d1,
-    0xcbd4e0,
-  );
-  grid.position.y = 0.005;
-  room.add(grid);
 
   return room;
 }
