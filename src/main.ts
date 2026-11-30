@@ -553,51 +553,105 @@ const cameraLookLocal = new THREE.Vector3(0, ROBOT_HEIGHT * 0.85, 2);
 const cameraWorldPos = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
 
-function setAction(action: string, pressed: boolean) {
-  if (action in input) {
-    input[action as keyof typeof input] = pressed;
-  }
+type DriveAction = keyof typeof input;
+
+const pointerHeld: Record<DriveAction, Set<number>> = {
+  forward: new Set(),
+  backward: new Set(),
+  left: new Set(),
+  right: new Set(),
+};
+
+const keyHeld: Record<DriveAction, boolean> = {
+  forward: false,
+  backward: false,
+  left: false,
+  right: false,
+};
+
+const actionButtons = new Map<DriveAction, HTMLButtonElement>();
+
+function syncAction(action: DriveAction) {
+  const pressed = pointerHeld[action].size > 0 || keyHeld[action];
+  input[action] = pressed;
+  actionButtons.get(action)?.classList.toggle("is-active", pressed);
+}
+
+function setKeyAction(action: DriveAction, pressed: boolean) {
+  keyHeld[action] = pressed;
+  syncAction(action);
 }
 
 controls.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((button) => {
-  const action = button.dataset.action!;
+  const action = button.dataset.action as DriveAction;
+  actionButtons.set(action, button);
 
-  const press = (event: Event) => {
+  button.addEventListener("pointerdown", (event) => {
+    // Allow multiple fingers across buttons; ignore secondary mouse buttons.
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     event.preventDefault();
-    setAction(action, true);
-    button.classList.add("is-active");
+    event.stopPropagation();
+    pointerHeld[action].add(event.pointerId);
+    syncAction(action);
+  });
+
+  const releasePointer = (pointerId: number) => {
+    if (!pointerHeld[action].delete(pointerId)) return;
+    syncAction(action);
   };
 
-  const release = (event: Event) => {
+  button.addEventListener("pointerup", (event) => {
     event.preventDefault();
-    setAction(action, false);
-    button.classList.remove("is-active");
-  };
+    releasePointer(event.pointerId);
+  });
 
-  button.addEventListener("pointerdown", press);
-  button.addEventListener("pointerup", release);
-  button.addEventListener("pointerleave", release);
-  button.addEventListener("pointercancel", release);
+  button.addEventListener("pointercancel", (event) => {
+    event.preventDefault();
+    releasePointer(event.pointerId);
+  });
+
+  // If the finger slides off this button, drop only that pointer — do not
+  // use pointerleave alone for press/release (breaks simultaneous holds).
+  button.addEventListener("pointerout", (event) => {
+    if (event.pointerType === "mouse") {
+      releasePointer(event.pointerId);
+    }
+  });
 });
+
+// Catch releases that happen outside the original button hit target.
+window.addEventListener("pointerup", (event) => {
+  (Object.keys(pointerHeld) as DriveAction[]).forEach((action) => {
+    if (pointerHeld[action].delete(event.pointerId)) syncAction(action);
+  });
+});
+
+window.addEventListener("pointercancel", (event) => {
+  (Object.keys(pointerHeld) as DriveAction[]).forEach((action) => {
+    if (pointerHeld[action].delete(event.pointerId)) syncAction(action);
+  });
+});
+
+controls.addEventListener("contextmenu", (event) => event.preventDefault());
 
 window.addEventListener("keydown", (event) => {
   if (event.repeat) return;
   switch (event.key.toLowerCase()) {
     case "w":
     case "arrowup":
-      setAction("forward", true);
+      setKeyAction("forward", true);
       break;
     case "s":
     case "arrowdown":
-      setAction("backward", true);
+      setKeyAction("backward", true);
       break;
     case "a":
     case "arrowleft":
-      setAction("left", true);
+      setKeyAction("left", true);
       break;
     case "d":
     case "arrowright":
-      setAction("right", true);
+      setKeyAction("right", true);
       break;
   }
 });
@@ -606,19 +660,19 @@ window.addEventListener("keyup", (event) => {
   switch (event.key.toLowerCase()) {
     case "w":
     case "arrowup":
-      setAction("forward", false);
+      setKeyAction("forward", false);
       break;
     case "s":
     case "arrowdown":
-      setAction("backward", false);
+      setKeyAction("backward", false);
       break;
     case "a":
     case "arrowleft":
-      setAction("left", false);
+      setKeyAction("left", false);
       break;
     case "d":
     case "arrowright":
-      setAction("right", false);
+      setKeyAction("right", false);
       break;
   }
 });
