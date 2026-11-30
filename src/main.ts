@@ -98,9 +98,15 @@ const VIEW_HEIGHT = 768;
 const VIEW_ASPECT = VIEW_WIDTH / VIEW_HEIGHT;
 
 const driverCamera = new THREE.PerspectiveCamera(69, VIEW_ASPECT, 0.05, 50);
-/** Fixed-zoom ceiling PTZ — pan/tilt only, no dolly */
-const CEILING_CAM_FOV = 40;
-const ceilingCamera = new THREE.PerspectiveCamera(CEILING_CAM_FOV, VIEW_ASPECT, 0.15, 60);
+/**
+ * Ceiling PTZ auto-zoom: keep the robot a constant on-screen size.
+ * FOV is derived from distance so the robot's characteristic length
+ * subtends CEILING_CAM_SCREEN_FRAC of the vertical view.
+ */
+const CEILING_CAM_SCREEN_FRAC = 0.14;
+const CEILING_CAM_FOV_MIN = 8;
+const CEILING_CAM_FOV_MAX = 55;
+const ceilingCamera = new THREE.PerspectiveCamera(35, VIEW_ASPECT, 0.15, 60);
 
 type CameraMode = "driver" | "ceiling";
 let cameraMode: CameraMode = "driver";
@@ -1239,6 +1245,18 @@ function syncCeilingRigAim(target: THREE.Vector3) {
   );
 }
 
+/** FOV that keeps ROBOT_LENGTH at CEILING_CAM_SCREEN_FRAC of the vertical frame. */
+function ceilingFovForDistance(distance: number): number {
+  const size = ROBOT_LENGTH;
+  const safeDist = Math.max(distance, 0.35);
+  const fovRad = 2 * Math.atan(size / (2 * safeDist * CEILING_CAM_SCREEN_FRAC));
+  return THREE.MathUtils.clamp(
+    THREE.MathUtils.radToDeg(fovRad),
+    CEILING_CAM_FOV_MIN,
+    CEILING_CAM_FOV_MAX,
+  );
+}
+
 function updateCamera() {
   ceilingLookTarget.set(car.position.x, ROBOT_HEIGHT * 0.55, car.position.z);
   syncCeilingRigAim(ceilingLookTarget);
@@ -1250,10 +1268,11 @@ function updateCamera() {
     driverCamera.position.copy(cameraWorldPos);
     driverCamera.lookAt(cameraLookTarget);
   } else {
-    // Hide the PTZ body while looking through it; fixed FOV = fixed zoom
+    // Hide the PTZ body while looking through it; zoom tracks distance
     ceilingRig.visible = false;
     ceilingCamera.position.copy(CEILING_CAM_MOUNT);
-    ceilingCamera.fov = CEILING_CAM_FOV;
+    const distance = ceilingCamera.position.distanceTo(ceilingLookTarget);
+    ceilingCamera.fov = ceilingFovForDistance(distance);
     ceilingCamera.updateProjectionMatrix();
     ceilingCamera.lookAt(ceilingLookTarget);
   }
@@ -1266,7 +1285,7 @@ function setCameraMode(mode: CameraMode) {
   hud.textContent =
     mode === "driver"
       ? "12×31′ room · 7′ + 8″ rafters"
-      : "Ceiling PTZ · fixed zoom · tracking robot";
+      : "Ceiling PTZ · auto-zoom · tracking robot";
 }
 
 cameraToggle.addEventListener("pointerdown", (event) => {
