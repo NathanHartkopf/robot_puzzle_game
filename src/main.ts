@@ -1336,6 +1336,9 @@ const cameraWorldPos = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
 const ceilingLookTarget = new THREE.Vector3();
 const ceilingLookDir = new THREE.Vector3();
+const ptzPanRight = new THREE.Vector3();
+const ptzPanForward = new THREE.Vector3();
+const ptzWorldUp = new THREE.Vector3(0, 1, 0);
 
 type DriveAction = keyof typeof input;
 
@@ -1617,16 +1620,31 @@ function activePtz(): PtzUnit {
 
 function updateFreePtz(delta: number) {
   const ptz = activePtz();
-  let dx = 0;
-  let dz = 0;
-  if (ptzPadHeld.left.size) dx -= 1;
-  if (ptzPadHeld.right.size) dx += 1;
-  if (ptzPadHeld.up.size) dz -= 1;
-  if (ptzPadHeld.down.size) dz += 1;
-  if (dx !== 0 || dz !== 0) {
-    const len = Math.hypot(dx, dz) || 1;
-    ptz.freeLookTarget.x += (dx / len) * PTZ_PAN_SPEED * delta;
-    ptz.freeLookTarget.z += (dz / len) * PTZ_PAN_SPEED * delta;
+
+  // Build pan axes from the current view (screen-relative on the floor plane)
+  ceilingLookDir.subVectors(ptz.freeLookTarget, ptz.mount).normalize();
+  ptzPanRight.crossVectors(ceilingLookDir, ptzWorldUp);
+  if (ptzPanRight.lengthSq() < 1e-8) {
+    // Looking nearly straight down — fall back to camera's world X flattened
+    ptzPanRight.set(1, 0, 0).applyQuaternion(ceilingCamera.quaternion);
+    ptzPanRight.y = 0;
+  }
+  ptzPanRight.normalize();
+  // Screen-up on the ground: into the scene along the view
+  ptzPanForward.crossVectors(ptzWorldUp, ptzPanRight).normalize();
+
+  let sx = 0; // screen right
+  let sy = 0; // screen up
+  if (ptzPadHeld.left.size) sx -= 1;
+  if (ptzPadHeld.right.size) sx += 1;
+  if (ptzPadHeld.up.size) sy += 1;
+  if (ptzPadHeld.down.size) sy -= 1;
+  if (sx !== 0 || sy !== 0) {
+    const len = Math.hypot(sx, sy) || 1;
+    const step = (PTZ_PAN_SPEED * delta) / len;
+    ptz.freeLookTarget.addScaledVector(ptzPanRight, sx * step);
+    ptz.freeLookTarget.addScaledVector(ptzPanForward, sy * step);
+    ptz.freeLookTarget.y = ROBOT_HEIGHT * 0.55;
     ptz.freeLookTarget.x = THREE.MathUtils.clamp(
       ptz.freeLookTarget.x,
       -HALF_W + 0.4,
