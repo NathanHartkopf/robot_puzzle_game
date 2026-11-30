@@ -359,10 +359,17 @@ body:not(.is-portrait) .controls {
   gap: 10px;
 }
 
+body:not(.is-portrait) .controls.is-ptz-mode {
+  grid-template-columns: repeat(4, minmax(72px, 1fr)) 56px 56px;
+  grid-template-areas: "up down left right zoomin zoomout";
+}
+
 body:not(.is-portrait) .ctrl-up { grid-area: up; }
 body:not(.is-portrait) .ctrl-down { grid-area: down; }
 body:not(.is-portrait) .ctrl-left { grid-area: left; }
 body:not(.is-portrait) .ctrl-right { grid-area: right; }
+body:not(.is-portrait) .ctrl-zoomin { grid-area: zoomin; }
+body:not(.is-portrait) .ctrl-zoomout { grid-area: zoomout; }
 body:not(.is-portrait) .ctrl-pad { display: none; }
 
 body:not(.is-portrait) .laser-toggle,
@@ -384,7 +391,8 @@ body:not(.is-portrait) .activate-toggle {
   top: 70px;
 }
 
-body:not(.is-portrait) .activate-toggle[hidden] {
+body:not(.is-portrait) .activate-toggle[hidden],
+body:not(.is-portrait) .ctrl-zoom[hidden] {
   display: none !important;
 }
 
@@ -410,6 +418,14 @@ body.is-portrait .controls {
   gap: 8px;
 }
 
+/* PTZ portrait: zoom replaces activate / bottom-right corner */
+body.is-portrait .controls.is-ptz-mode {
+  grid-template-areas:
+    "laser up zoomin"
+    "left pad right"
+    ". down zoomout";
+}
+
 body.is-portrait .ctrl-up { grid-area: up; }
 body.is-portrait .ctrl-down { grid-area: down; }
 body.is-portrait .ctrl-left { grid-area: left; }
@@ -417,6 +433,8 @@ body.is-portrait .ctrl-right { grid-area: right; }
 body.is-portrait .ctrl-pad { grid-area: pad; }
 body.is-portrait .laser-toggle { grid-area: laser; }
 body.is-portrait .activate-toggle { grid-area: activate; }
+body.is-portrait .ctrl-zoomin { grid-area: zoomin; }
+body.is-portrait .ctrl-zoomout { grid-area: zoomout; }
 
 body.is-portrait .ctrl-pad {
   border-radius: 16px;
@@ -433,11 +451,19 @@ body.is-portrait .label-short {
   display: inline;
 }
 
-body.is-portrait .activate-toggle[hidden] {
+body.is-portrait .activate-toggle[hidden],
+body.is-portrait .activate-toggle.is-ptz-hidden,
+body.is-portrait .ctrl-zoom[hidden] {
   visibility: hidden;
   pointer-events: none;
   display: block !important;
   opacity: 0;
+}
+
+body.is-portrait .controls.is-ptz-mode .ctrl-zoom:not([hidden]) {
+  visibility: visible;
+  pointer-events: auto;
+  opacity: 1;
 }
 
 .controls button {

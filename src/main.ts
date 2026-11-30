@@ -149,6 +149,10 @@ controls.innerHTML = `
     <span class="label-full">Activate</span>
     <span class="label-short" aria-hidden="true">Go</span>
   </button>
+  <button type="button" class="ctrl-zoom ctrl-zoomin" data-ptz="zoomin" aria-label="Zoom in" hidden>
+    <span class="label-full">Zoom In</span>
+    <span class="label-short" aria-hidden="true">＋</span>
+  </button>
   <button type="button" class="ctrl-drive ctrl-left" data-action="left" aria-label="Rotate left">
     <span class="label-full">Rotate Left</span>
     <span class="label-arrow" aria-hidden="true">◀</span>
@@ -162,8 +166,15 @@ controls.innerHTML = `
     <span class="label-full">Backward</span>
     <span class="label-arrow" aria-hidden="true">▼</span>
   </button>
+  <button type="button" class="ctrl-zoom ctrl-zoomout" data-ptz="zoomout" aria-label="Zoom out" hidden>
+    <span class="label-full">Zoom Out</span>
+    <span class="label-short" aria-hidden="true">－</span>
+  </button>
 `;
 app.appendChild(controls);
+
+const zoomInBtn = controls.querySelector<HTMLButtonElement>(".ctrl-zoomin")!;
+const zoomOutBtn = controls.querySelector<HTMLButtonElement>(".ctrl-zoomout")!;
 
 const laserToggle = controls.querySelector<HTMLButtonElement>(".laser-toggle")!;
 const activateBtn = controls.querySelector<HTMLButtonElement>(".activate-toggle")!;
@@ -1462,6 +1473,13 @@ function setKeyAction(action: DriveAction, pressed: boolean) {
   syncAction(action);
 }
 
+function ensurePtzFreeFromDpad() {
+  if (cameraMode === "ceiling" && ceilingFollow) {
+    enterFreeAim();
+    refreshCeilingHud();
+  }
+}
+
 controls.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((button) => {
   const action = button.dataset.action as DriveAction;
   actionButtons.set(action, button);
@@ -1471,6 +1489,7 @@ controls.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((but
     if (event.pointerType === "mouse" && event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
+    ensurePtzFreeFromDpad();
     pointerHeld[action].add(event.pointerId);
     syncAction(action);
   });
@@ -1519,18 +1538,22 @@ window.addEventListener("keydown", (event) => {
   switch (event.key.toLowerCase()) {
     case "w":
     case "arrowup":
+      ensurePtzFreeFromDpad();
       setKeyAction("forward", true);
       break;
     case "s":
     case "arrowdown":
+      ensurePtzFreeFromDpad();
       setKeyAction("backward", true);
       break;
     case "a":
     case "arrowleft":
+      ensurePtzFreeFromDpad();
       setKeyAction("left", true);
       break;
     case "d":
     case "arrowright":
+      ensurePtzFreeFromDpad();
       setKeyAction("right", true);
       break;
   }
@@ -1857,12 +1880,14 @@ function getLaggedInput(elapsed: number): Omit<InputSnapshot, "t"> {
 }
 
 function recordPtzSample(elapsed: number) {
+  // In PTZ mode the main D-pad steers the camera (not the car)
+  const dpad = cameraMode === "ceiling";
   ptzHistory.push({
     t: elapsed,
-    up: ptzPadHeld.up.size > 0,
-    down: ptzPadHeld.down.size > 0,
-    left: ptzPadHeld.left.size > 0,
-    right: ptzPadHeld.right.size > 0,
+    up: ptzPadHeld.up.size > 0 || (dpad && input.forward),
+    down: ptzPadHeld.down.size > 0 || (dpad && input.backward),
+    left: ptzPadHeld.left.size > 0 || (dpad && input.left),
+    right: ptzPadHeld.right.size > 0 || (dpad && input.right),
     zoomin: ptzPadHeld.zoomin.size > 0,
     zoomout: ptzPadHeld.zoomout.size > 0,
   });
@@ -1891,13 +1916,16 @@ function updateCar(delta: number) {
   recordInputSample(elapsed);
   const lagged = getLaggedInput(elapsed);
 
+  // D-pad is camera pan while a PTZ view is active
+  const driveEnabled = cameraMode === "driver";
   let moveTarget = 0;
-  if (lagged.forward) moveTarget += 1;
-  if (lagged.backward) moveTarget -= 1;
-
   let turnTarget = 0;
-  if (lagged.left) turnTarget += 1;
-  if (lagged.right) turnTarget -= 1;
+  if (driveEnabled) {
+    if (lagged.forward) moveTarget += 1;
+    if (lagged.backward) moveTarget -= 1;
+    if (lagged.left) turnTarget += 1;
+    if (lagged.right) turnTarget -= 1;
+  }
 
   driveAxis = approachAxis(driveAxis, moveTarget, delta);
   turnAxis = approachAxis(turnAxis, turnTarget, delta);
@@ -2097,6 +2125,21 @@ function syncCamBar() {
   });
 }
 
+function syncPtzControlChrome() {
+  const ptzOn = cameraMode === "ceiling";
+  // D-pad + quad zoom replace the old screen-edge PTZ pad
+  ptzPad.hidden = true;
+  zoomInBtn.hidden = !ptzOn;
+  zoomOutBtn.hidden = !ptzOn;
+  controls.classList.toggle("is-ptz-mode", ptzOn);
+  // Activate stays driver-only in the quad corner; zoom owns that cell in PTZ
+  if (ptzOn) {
+    activateBtn.classList.add("is-ptz-hidden");
+  } else {
+    activateBtn.classList.remove("is-ptz-hidden");
+  }
+}
+
 function refreshCeilingHud() {
   const ptz = activePtz();
   const followLabel = ceilingFollow ? "tracking" : "free";
@@ -2105,7 +2148,7 @@ function refreshCeilingHud() {
   freeCamToggle.hidden = false;
   freeCamToggle.textContent = ceilingFollow ? "Free Cam" : "Follow Car";
   freeCamToggle.classList.toggle("is-free", !ceilingFollow);
-  ptzPad.hidden = false;
+  syncPtzControlChrome();
   syncCamBar();
   layoutViewport();
 }
@@ -2116,8 +2159,8 @@ function setCameraMode(mode: CameraMode) {
     ceilingFollow = true;
     freeCamToggle.hidden = true;
     freeCamToggle.classList.remove("is-free");
-    ptzPad.hidden = true;
     hud.textContent = "12×31′ room · 7′ + 8″ rafters";
+    syncPtzControlChrome();
     syncCamBar();
     layoutViewport();
   } else {
@@ -2186,15 +2229,13 @@ freeCamToggle.addEventListener("pointerdown", (event) => {
   scheduleControl(() => toggleFreeCam());
 });
 
-ptzPad.querySelectorAll<HTMLButtonElement>("button[data-ptz]").forEach((button) => {
+function bindPtzHoldButton(button: HTMLButtonElement) {
   const action = button.dataset.ptz as PtzPadAction;
   button.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     event.preventDefault();
-    if (ceilingFollow) {
-      enterFreeAim();
-      refreshCeilingHud();
-    }
+    event.stopPropagation();
+    ensurePtzFreeFromDpad();
     ptzPadHeld[action].add(event.pointerId);
     button.classList.add("is-active");
   });
@@ -2213,14 +2254,17 @@ ptzPad.querySelectorAll<HTMLButtonElement>("button[data-ptz]").forEach((button) 
   button.addEventListener("pointerout", (event) => {
     if (event.pointerType === "mouse") release(event.pointerId);
   });
-});
+}
+
+ptzPad.querySelectorAll<HTMLButtonElement>("button[data-ptz]").forEach(bindPtzHoldButton);
+controls.querySelectorAll<HTMLButtonElement>("button[data-ptz]").forEach(bindPtzHoldButton);
 
 window.addEventListener("pointerup", (event) => {
   (Object.keys(ptzPadHeld) as PtzPadAction[]).forEach((action) => {
     if (ptzPadHeld[action].delete(event.pointerId)) {
-      ptzPad
-        .querySelector(`button[data-ptz="${action}"]`)
-        ?.classList.remove("is-active");
+      document
+        .querySelectorAll(`button[data-ptz="${action}"]`)
+        .forEach((btn) => btn.classList.remove("is-active"));
     }
   });
 });
