@@ -54,22 +54,43 @@ app.appendChild(controls);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xc9d4e3);
 
-const camera = new THREE.PerspectiveCamera(
-  69,
-  window.innerWidth / window.innerHeight,
-  0.05,
-  50,
-);
+/** Fixed camera POV: half of 2048×1536 */
+const VIEW_WIDTH = 1024;
+const VIEW_HEIGHT = 768;
+const VIEW_ASPECT = VIEW_WIDTH / VIEW_HEIGHT;
+
+const camera = new THREE.PerspectiveCamera(69, VIEW_ASPECT, 0.05, 50);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(1);
+renderer.setSize(VIEW_WIDTH, VIEW_HEIGHT, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.domElement.classList.add("viewport");
 app.appendChild(renderer.domElement);
+
+function layoutViewport() {
+  const winW = window.innerWidth;
+  const winH = window.innerHeight;
+  const winAspect = winW / winH;
+  let cssW: number;
+  let cssH: number;
+  if (winAspect > VIEW_ASPECT) {
+    cssH = winH;
+    cssW = winH * VIEW_ASPECT;
+  } else {
+    cssW = winW;
+    cssH = winW / VIEW_ASPECT;
+  }
+  const canvas = renderer.domElement;
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+}
+
+layoutViewport();
 
 const hemi = new THREE.HemisphereLight(0xfff4e6, 0x7a6550, 0.28);
 scene.add(hemi);
@@ -553,9 +574,7 @@ window.addEventListener("keyup", (event) => {
 });
 
 window.addEventListener("resize", () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  layoutViewport();
 });
 
 const clock = new THREE.Clock();
