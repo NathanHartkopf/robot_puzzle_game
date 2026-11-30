@@ -2,7 +2,6 @@ import "./style.css";
 import * as THREE from "three";
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
-import { createAreaRugNearStairs, updateAreaRugFur } from "./areaRug";
 import {
   createBlackMatteMaterial,
   createPaintedWallMaterial,
@@ -685,11 +684,6 @@ function createRoom(): THREE.Group {
   floor.receiveShadow = true;
   room.add(floor);
 
-  // 12×12 fur-shell area rug near the stairs (stair-end short wall bay)
-  const areaRug = createAreaRugNearStairs(Z_MIN);
-  room.add(areaRug);
-  room.userData.areaRug = areaRug;
-
   // Short walls — door-end fixed; opposite wall pushed out 7'
   addRoomWall(room, wallMat, blackWallMat, ROOM_WIDTH, WALL_THICKNESS, 0, Z_MAX);
   addRoomWall(room, wallMat, blackWallMat, ROOM_WIDTH, WALL_THICKNESS, 0, Z_MIN);
@@ -786,9 +780,7 @@ function createRoom(): THREE.Group {
   return room;
 }
 
-const room = createRoom();
-scene.add(room);
-const areaRug = room.userData.areaRug as THREE.Group;
+scene.add(createRoom());
 
 function createCar(): THREE.Group {
   const car = new THREE.Group();
@@ -1097,7 +1089,6 @@ function animate() {
   const delta = Math.min(clock.getDelta(), 0.05);
   updateCar(delta);
   updateCamera();
-  updateAreaRugFur(areaRug, clock.elapsedTime);
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }
