@@ -3,374 +3,326 @@ import * as THREE from "three";
 const FT = 0.3048;
 const IN = FT / 12;
 
-function hash2(x: number, y: number): number {
-  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
-  return s - Math.floor(s);
-}
+const RUG_SIZE = 12 * FT;
+const FUR_LENGTH = 0.7 * IN;
+const SHELL_COUNT = 22;
+const FUR_DENSITY = 420.0;
 
-function smoothNoise(x: number, y: number): number {
-  const x0 = Math.floor(x);
-  const y0 = Math.floor(y);
-  const fx = x - x0;
-  const fy = y - y0;
-  const ux = fx * fx * (3 - 2 * fx);
-  const uy = fy * fy * (3 - 2 * fy);
-  return (
-    hash2(x0, y0) * (1 - ux) * (1 - uy) +
-    hash2(x0 + 1, y0) * ux * (1 - uy) +
-    hash2(x0, y0 + 1) * (1 - ux) * uy +
-    hash2(x0 + 1, y0 + 1) * ux * uy
-  );
-}
-
-function fbm(x: number, y: number, octaves = 4): number {
-  let v = 0;
-  let a = 0.5;
-  let f = 1;
-  for (let i = 0; i < octaves; i++) {
-    v += a * smoothNoise(x * f, y * f);
-    f *= 2;
-    a *= 0.5;
-  }
-  return v;
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-function mixRgb(
-  a: [number, number, number],
-  b: [number, number, number],
-  t: number,
-): [number, number, number] {
-  return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
-}
-
-/** Warm brown palette matching the LVP floor family */
-const PALETTE = {
-  field: [0.42, 0.3, 0.18] as [number, number, number],
-  fieldAlt: [0.48, 0.35, 0.21] as [number, number, number],
-  border: [0.28, 0.18, 0.1] as [number, number, number],
-  accent: [0.62, 0.45, 0.26] as [number, number, number],
-  highlight: [0.72, 0.55, 0.34] as [number, number, number],
-  fringe: [0.55, 0.4, 0.24] as [number, number, number],
-};
-
-function rugPatternColor(u: number, v: number): {
-  rgb: [number, number, number];
-  roughness: number;
-  height: number;
-} {
-  // u,v in 0..1 across the rug
-  const edge = Math.min(u, 1 - u, v, 1 - v);
-  const borderOuter = edge < 0.045;
-  const borderInner = edge >= 0.045 && edge < 0.07;
-  const guard = edge >= 0.07 && edge < 0.085;
-
-  // Soft diamond lattice in the field
-  const gx = Math.abs(((u * 14) % 1) - 0.5);
-  const gy = Math.abs(((v * 14) % 1) - 0.5);
-  const diamond = Math.max(0, 1 - (gx + gy) * 2.4);
-  const medallionR = Math.hypot(u - 0.5, v - 0.5);
-  const medallion =
-    Math.max(0, 1 - Math.abs(medallionR - 0.18) * 18) * 0.65 +
-    Math.max(0, 1 - medallionR * 9) * 0.25;
-
-  const weave = fbm(u * 90, v * 90, 3);
-  const mottling = fbm(u * 18 + 2.1, v * 18 - 1.4, 4);
-
-  let rgb = mixRgb(PALETTE.field, PALETTE.fieldAlt, mottling);
-  rgb = mixRgb(rgb, PALETTE.accent, diamond * 0.35);
-  rgb = mixRgb(rgb, PALETTE.highlight, medallion * 0.55);
-
-  if (guard) {
-    const stripe = Math.sin(u * Math.PI * 80) * Math.sin(v * Math.PI * 80);
-    rgb = mixRgb(PALETTE.border, PALETTE.accent, 0.35 + stripe * 0.15);
-  }
-  if (borderInner) {
-    rgb = mixRgb(PALETTE.accent, PALETTE.highlight, 0.35 + weave * 0.2);
-  }
-  if (borderOuter) {
-    rgb = mixRgb(PALETTE.border, PALETTE.field, weave * 0.15);
-  }
-
-  // Fiber-scale value noise
-  const fiber = (weave - 0.5) * 0.08;
-  rgb = [rgb[0] + fiber, rgb[1] + fiber * 0.9, rgb[2] + fiber * 0.7];
-
-  // Edge contact darkening (simulates pile compression / AO)
-  const rim = Math.pow(1 - Math.min(1, edge / 0.02), 2);
-  rgb = mixRgb(rgb, [0.12, 0.08, 0.04], rim * 0.55);
-
-  const roughness = THREE.MathUtils.clamp(
-    0.72 + weave * 0.18 - medallion * 0.08 + rim * 0.1,
-    0.55,
-    0.95,
-  );
-  const height =
-    0.45 +
-    weave * 0.25 +
-    diamond * 0.12 +
-    medallion * 0.15 -
-    rim * 0.35 -
-    (borderOuter ? 0.08 : 0);
-
-  return { rgb, roughness, height };
-}
-
-function createRugPatternMaps(size = 2048): {
-  map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  aoMap: THREE.CanvasTexture;
-} {
-  const albedo = document.createElement("canvas");
-  const rough = document.createElement("canvas");
-  const normal = document.createElement("canvas");
-  const ao = document.createElement("canvas");
-  for (const c of [albedo, rough, normal, ao]) {
-    c.width = size;
-    c.height = size;
-  }
-
-  const aCtx = albedo.getContext("2d", { willReadFrequently: true })!;
-  const rCtx = rough.getContext("2d", { willReadFrequently: true })!;
-  const nCtx = normal.getContext("2d", { willReadFrequently: true })!;
-  const oCtx = ao.getContext("2d", { willReadFrequently: true })!;
-
-  const aImg = aCtx.createImageData(size, size);
-  const rImg = rCtx.createImageData(size, size);
-  const nImg = nCtx.createImageData(size, size);
-  const oImg = oCtx.createImageData(size, size);
-  const heightData = new Float32Array(size * size);
+/**
+ * Procedural strand alpha mask — dense tufts with soft falloff for rug pile.
+ */
+function createFurMaskTexture(size = 512): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
 
   for (let y = 0; y < size; y++) {
-    const v = y / (size - 1);
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      // Multi-frequency cellular-ish strand seeds
+      const nx = x / size;
+      const ny = y / size;
+      const cell = 64;
+      const cx = Math.floor(nx * cell);
+      const cy = Math.floor(ny * cell);
+      let dMin = 1;
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          const ix = cx + ox;
+          const iy = cy + oy;
+          const h = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453;
+          const fx = ix + (h - Math.floor(h));
+          const hy = Math.sin(ix * 269.5 + iy * 183.3) * 43758.5453;
+          const fy = iy + (hy - Math.floor(hy));
+          const dx = nx * cell - fx;
+          const dy = ny * cell - fy;
+          dMin = Math.min(dMin, Math.hypot(dx, dy));
+        }
+      }
+      // Thin strand cores with soft halo
+      const core = Math.max(0, 1 - dMin * 3.2);
+      const strand = Math.pow(core, 1.6);
+      const v = Math.round(strand * 255);
+      data[i] = v;
+      data[i + 1] = v;
+      data[i + 2] = v;
+      data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createFurPatternTexture(size = 1024): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const u = x / (size - 1);
-      const i = (y * size + x) * 4;
-      const { rgb, roughness, height } = rugPatternColor(u, v);
-      aImg.data[i] = Math.round(THREE.MathUtils.clamp(rgb[0], 0, 1) * 255);
-      aImg.data[i + 1] = Math.round(THREE.MathUtils.clamp(rgb[1], 0, 1) * 255);
-      aImg.data[i + 2] = Math.round(THREE.MathUtils.clamp(rgb[2], 0, 1) * 255);
-      aImg.data[i + 3] = 255;
-
-      const rv = Math.round(roughness * 255);
-      rImg.data[i] = rv;
-      rImg.data[i + 1] = rv;
-      rImg.data[i + 2] = rv;
-      rImg.data[i + 3] = 255;
-
+      const v = y / (size - 1);
       const edge = Math.min(u, 1 - u, v, 1 - v);
-      const occ = THREE.MathUtils.clamp(0.55 + edge * 4.5, 0.4, 1);
-      const ov = Math.round(occ * 255);
-      oImg.data[i] = ov;
-      oImg.data[i + 1] = ov;
-      oImg.data[i + 2] = ov;
-      oImg.data[i + 3] = 255;
-
-      heightData[y * size + x] = height;
-    }
-  }
-
-  const strength = 6.5;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
       const i = (y * size + x) * 4;
-      const xl = heightData[y * size + ((x - 1 + size) % size)];
-      const xr = heightData[y * size + ((x + 1) % size)];
-      const yd = heightData[((y - 1 + size) % size) * size + x];
-      const yu = heightData[((y + 1) % size) * size + x];
-      const dx = (xl - xr) * strength;
-      const dy = (yd - yu) * strength;
-      const len = Math.hypot(dx, dy, 1);
-      nImg.data[i] = Math.round((dx / len) * 0.5 * 255 + 128);
-      nImg.data[i + 1] = Math.round((dy / len) * 0.5 * 255 + 128);
-      nImg.data[i + 2] = Math.round((1 / len) * 0.5 * 255 + 128);
-      nImg.data[i + 3] = 255;
-    }
-  }
 
-  aCtx.putImageData(aImg, 0, 0);
-  rCtx.putImageData(rImg, 0, 0);
-  nCtx.putImageData(nImg, 0, 0);
-  oCtx.putImageData(oImg, 0, 0);
+      // Soft field mottling + subtle border — keeps pile readable without flat graphics
+      const mottling =
+        0.5 +
+        0.5 *
+          Math.sin(u * 37.2 + v * 19.1) *
+          Math.sin(u * 11.7 - v * 29.3);
+      let r = 0.55 + mottling * 0.08;
+      let g = 0.4 + mottling * 0.05;
+      let b = 0.22 + mottling * 0.03;
 
-  const map = new THREE.CanvasTexture(albedo);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 16;
-
-  const roughnessMap = new THREE.CanvasTexture(rough);
-  roughnessMap.anisotropy = 8;
-
-  const normalMap = new THREE.CanvasTexture(normal);
-  normalMap.anisotropy = 8;
-
-  const aoMap = new THREE.CanvasTexture(ao);
-  aoMap.anisotropy = 8;
-
-  return { map, roughnessMap, normalMap, aoMap };
-}
-
-function loadPileDetail(): {
-  normalMap: THREE.Texture;
-  roughnessMap: THREE.Texture;
-  aoMap: THREE.Texture;
-} {
-  const loader = new THREE.TextureLoader();
-  const normalMap = loader.load("/textures/rug/pile_nor.jpg");
-  const roughnessMap = loader.load("/textures/rug/pile_rough.jpg");
-  const aoMap = loader.load("/textures/rug/pile_ao.jpg");
-  for (const t of [normalMap, roughnessMap, aoMap]) {
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(18, 18);
-    t.anisotropy = 8;
-  }
-  return { normalMap, roughnessMap, aoMap };
-}
-
-function createRugBodyGeometry(size: number, pileHeight: number): THREE.BufferGeometry {
-  // Dense grid so pile/normal detail shades smoothly; slight edge bevel via inset ring
-  const geo = new THREE.BoxGeometry(size, pileHeight, size, 64, 1, 64);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const edgeInset = 0.5 * IN;
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i);
-    if (y < 0) {
-      // Compress underside toward floor contact
-      pos.setY(i, -pileHeight * 0.35);
-    } else {
-      const x = pos.getX(i);
-      const z = pos.getZ(i);
-      const ax = Math.abs(x);
-      const az = Math.abs(z);
-      const half = size / 2;
-      const dx = half - ax;
-      const dz = half - az;
-      const edge = Math.min(dx, dz);
-      if (edge < edgeInset) {
-        const t = edge / edgeInset;
-        // Soft round-over on the pile edge
-        pos.setY(i, pileHeight * 0.5 * Math.sqrt(Math.max(0.05, t)));
+      if (edge < 0.06) {
+        const t = edge / 0.06;
+        r = 0.38 + t * 0.12;
+        g = 0.26 + t * 0.1;
+        b = 0.14 + t * 0.06;
       }
+
+      // Match floor brown family
+      r *= 0.78;
+      g *= 0.72;
+      b *= 0.55;
+
+      data[i] = Math.round(r * 255);
+      data[i + 1] = Math.round(g * 255);
+      data[i + 2] = Math.round(b * 255);
+      data[i + 3] = 255;
     }
   }
-  pos.needsUpdate = true;
-  geo.computeVertexNormals();
-  geo.setAttribute(
-    "uv2",
-    new THREE.BufferAttribute(
-      (geo.attributes.uv as THREE.BufferAttribute).array,
-      2,
-    ),
-  );
-  return geo;
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
 }
 
-function createFringe(
-  parent: THREE.Group,
-  size: number,
-  pileHeight: number,
-  material: THREE.Material,
-) {
-  const fringeLen = 3.5 * IN;
-  const strandW = 0.12 * IN;
-  const strandH = 0.1 * IN;
-  const count = Math.floor(size / (strandW * 2.2));
-  const geo = new THREE.BoxGeometry(strandW, strandH, fringeLen);
-  const mesh = new THREE.InstancedMesh(geo, material, count * 2);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  const dummy = new THREE.Object3D();
-  const half = size / 2;
-  let idx = 0;
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < count; i++) {
-      const x = -half + strandW * 1.1 + i * (size / count);
-      const z = side * (half + fringeLen * 0.42);
-      dummy.position.set(x, pileHeight * 0.15, z);
-      dummy.rotation.x = side * 0.12;
-      dummy.updateMatrix();
-      mesh.setMatrixAt(idx++, dummy.matrix);
-    }
-  }
-  mesh.instanceMatrix.needsUpdate = true;
-  parent.add(mesh);
+const furVertexShader = /* glsl */ `
+uniform float uFurLength;
+uniform float uLayer;
+uniform float uTime;
+uniform vec3 uGravity;
+
+varying vec2 vUv;
+varying vec3 vWorldNormal;
+varying vec3 vWorldPos;
+varying float vLayer;
+
+void main() {
+  vUv = uv;
+  vLayer = uLayer;
+
+  vec3 objectNormal = normalize(normal);
+  // Soft lean from gravity + tiny breeze so shells don't look stacked/flat
+  vec3 gravityObj = normalize((vec4(uGravity, 0.0)).xyz);
+  float wind = sin(uTime * 0.7 + position.x * 2.5 + position.z * 1.8) * 0.015;
+  vec3 displaceDir = normalize(objectNormal + gravityObj * (0.35 * uLayer) + vec3(wind, 0.0, wind));
+
+  vec3 displaced = position + displaceDir * (uFurLength * uLayer);
+  vec4 worldPos = modelMatrix * vec4(displaced, 1.0);
+  vWorldPos = worldPos.xyz;
+  vWorldNormal = normalize(mat3(modelMatrix) * objectNormal);
+
+  gl_Position = projectionMatrix * viewMatrix * worldPos;
+}
+`;
+
+const furFragmentShader = /* glsl */ `
+precision highp float;
+
+uniform sampler2D uFurMask;
+uniform sampler2D uPattern;
+uniform float uLayer;
+uniform float uDensity;
+uniform vec3 uRootColor;
+uniform vec3 uTipColor;
+uniform vec3 uLightDir;
+uniform vec3 uLightColor;
+uniform vec3 uAmbient;
+uniform float uOcclusion;
+
+varying vec2 vUv;
+varying vec3 vWorldNormal;
+varying vec3 vWorldPos;
+varying float vLayer;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+void main() {
+  // High-frequency strand mask (tiled)
+  vec2 furUv = vUv * uDensity;
+  float mask = texture2D(uFurMask, furUv).r;
+
+  // Thin strands more toward tips; denser near roots
+  float threshold = mix(0.12, 0.72, vLayer);
+  if (mask < threshold) discard;
+
+  // Soft strand edges
+  float strand = smoothstep(threshold, threshold + 0.18, mask);
+
+  vec3 pattern = texture2D(uPattern, vUv).rgb;
+  vec3 baseCol = mix(uRootColor, uTipColor, pow(vLayer, 0.85));
+  baseCol *= pattern;
+
+  // Root ambient occlusion across shells
+  float ao = mix(uOcclusion, 1.0, pow(vLayer, 1.35));
+  baseCol *= ao;
+
+  vec3 N = normalize(vWorldNormal);
+  vec3 L = normalize(uLightDir);
+  vec3 V = normalize(cameraPosition - vWorldPos);
+
+  // Wrap diffuse for soft fabric lighting
+  float wrap = 0.45;
+  float ndl = (dot(N, L) + wrap) / (1.0 + wrap);
+  ndl = clamp(ndl, 0.0, 1.0);
+
+  // Fiber sheen — Kajiya-ish fake specular along view
+  float sheen = pow(max(0.0, 1.0 - abs(dot(N, V))), 3.0) * 0.35;
+  float tipGlow = pow(vLayer, 2.0) * 0.2;
+
+  vec3 lit = baseCol * (uAmbient + uLightColor * ndl);
+  lit += uLightColor * (sheen + tipGlow) * 0.35;
+  lit *= strand;
+
+  // Slight alpha so stacked shells blend; tips more transparent
+  float alpha = mix(1.0, 0.35, vLayer) * strand;
+  alpha = clamp(alpha, 0.0, 1.0);
+
+  gl_FragColor = vec4(lit, alpha);
+}
+`;
+
+function createFurShellMaterial(
+  layer: number,
+  shellCount: number,
+  furMask: THREE.Texture,
+  pattern: THREE.Texture,
+): THREE.ShaderMaterial {
+  const t = layer / Math.max(1, shellCount - 1);
+  return new THREE.ShaderMaterial({
+    vertexShader: furVertexShader,
+    fragmentShader: furFragmentShader,
+    uniforms: {
+      uFurLength: { value: FUR_LENGTH },
+      uLayer: { value: t },
+      uTime: { value: 0 },
+      uGravity: { value: new THREE.Vector3(0, -1, 0.15) },
+      uFurMask: { value: furMask },
+      uPattern: { value: pattern },
+      uDensity: { value: FUR_DENSITY },
+      uRootColor: { value: new THREE.Color(0x6e4a28) },
+      uTipColor: { value: new THREE.Color(0xc49a5c) },
+      uLightDir: { value: new THREE.Vector3(0.35, 0.9, 0.25).normalize() },
+      uLightColor: { value: new THREE.Color(0xfff1df) },
+      uAmbient: { value: new THREE.Color(0x3a2a1c) },
+      uOcclusion: { value: 0.42 },
+    },
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: layer === shellCount - 1,
+    alphaTest: 0.15,
+  });
 }
 
 /**
- * 12×12 ft area rug near the stair-end short wall.
- * Pattern maps + wool-boucle pile microdetail, thick pile body, fringe.
+ * Shell-based custom fur rug — layered extruded shells with procedural strand masks.
  */
 export function createAreaRugNearStairs(zMin: number): THREE.Group {
   const rug = new THREE.Group();
-  const size = 12 * FT;
-  const pileHeight = 0.55 * IN;
+  const furMask = createFurMaskTexture(512);
+  const pattern = createFurPatternTexture(1024);
 
-  const pattern = createRugPatternMaps(2048);
-  const pile = loadPileDetail();
-
-  // Macro pattern normals blended with micro pile normals via clearcoatNormal trick:
-  // primary normalMap = pattern relief; detail via bump-like second map on clearcoatNormal
-  const material = new THREE.MeshPhysicalMaterial({
-    map: pattern.map,
-    roughnessMap: pattern.roughnessMap,
-    normalMap: pattern.normalMap,
-    aoMap: pattern.aoMap,
-    normalScale: new THREE.Vector2(0.9, 0.9),
-    clearcoatNormalMap: pile.normalMap,
-    clearcoatNormalScale: new THREE.Vector2(0.55, 0.55),
-    clearcoat: 0.08,
-    clearcoatRoughness: 0.85,
-    color: new THREE.Color(0xb08448),
-    roughness: 0.88,
+  // Opaque underlay so floor doesn't show through discarded strands
+  const baseMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(0x6e4a28),
+    map: pattern,
+    roughness: 0.95,
     metalness: 0.0,
-    sheen: 0.55,
-    sheenRoughness: 0.42,
+    sheen: 0.2,
     sheenColor: new THREE.Color(0xa87840),
-    envMapIntensity: 0.35,
-    aoMapIntensity: 1.0,
+    sheenRoughness: 0.6,
   });
-
-  // Also multiply pile roughness into shading by averaging maps in a second channel —
-  // keep pattern roughness as base; pile adds micro variation through clearcoatRoughness map
-  material.clearcoatRoughnessMap = pile.roughnessMap;
-
-  const body = new THREE.Mesh(createRugBodyGeometry(size, pileHeight), material);
-  body.position.y = pileHeight * 0.35;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  rug.add(body);
-
-  const fringeMat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(0xa87840),
-    roughness: 0.9,
-    metalness: 0.0,
-    sheen: 0.4,
-    sheenColor: new THREE.Color(0xb08448),
-    sheenRoughness: 0.5,
-  });
-  createFringe(rug, size, pileHeight, fringeMat);
-
-  // Thin underlay shadow catcher for contact grounding
-  const underlay = new THREE.Mesh(
-    new THREE.PlaneGeometry(size * 0.99, size * 0.99),
-    new THREE.MeshStandardMaterial({
-      color: 0x1a120c,
-      roughness: 1,
-      metalness: 0,
-      transparent: true,
-      opacity: 0.22,
-    }),
+  const base = new THREE.Mesh(
+    new THREE.PlaneGeometry(RUG_SIZE, RUG_SIZE, 1, 1),
+    baseMat,
   );
-  underlay.rotation.x = -Math.PI / 2;
-  underlay.position.y = 0.002;
-  underlay.receiveShadow = true;
-  rug.add(underlay);
+  base.rotation.x = -Math.PI / 2;
+  base.position.y = 0.004;
+  base.receiveShadow = true;
+  rug.add(base);
 
-  // Place in the 12×12 bay against the stair-end short wall, centered on room width
-  rug.position.set(0, 0, zMin + size / 2);
+  const shellGeo = new THREE.PlaneGeometry(RUG_SIZE, RUG_SIZE, 96, 96);
+  shellGeo.rotateX(-Math.PI / 2);
 
+  const materials: THREE.ShaderMaterial[] = [];
+  for (let i = 0; i < SHELL_COUNT; i++) {
+    const mat = createFurShellMaterial(i, SHELL_COUNT, furMask, pattern);
+    materials.push(mat);
+    const shell = new THREE.Mesh(shellGeo, mat);
+    shell.position.y = 0.005;
+    shell.castShadow = i > SHELL_COUNT * 0.5;
+    shell.receiveShadow = false;
+    shell.renderOrder = 10 + i;
+    rug.add(shell);
+  }
+
+  // Short fur fringe on ±Z ends using a few vertical shell strips
+  const fringeDepth = 3.2 * IN;
+  const fringeGeo = new THREE.PlaneGeometry(RUG_SIZE * 0.98, fringeDepth, 64, 8);
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 10; i++) {
+      const t = (i + 1) / 10;
+      const mat = createFurShellMaterial(
+        Math.floor(t * (SHELL_COUNT - 1)),
+        SHELL_COUNT,
+        furMask,
+        pattern,
+      );
+      mat.uniforms.uFurLength.value = FUR_LENGTH * 1.4;
+      mat.uniforms.uDensity.value = FUR_DENSITY * 1.2;
+      materials.push(mat);
+      const fin = new THREE.Mesh(fringeGeo, mat);
+      fin.position.set(
+        0,
+        FUR_LENGTH * t * 0.5,
+        side * (RUG_SIZE / 2 + fringeDepth * 0.35),
+      );
+      fin.rotation.x = side * -0.55;
+      fin.renderOrder = 40 + i;
+      rug.add(fin);
+    }
+  }
+
+  rug.userData.furMaterials = materials;
+  rug.userData.updateFur = (time: number) => {
+    for (const mat of materials) {
+      mat.uniforms.uTime.value = time;
+    }
+  };
+
+  rug.position.set(0, 0, zMin + RUG_SIZE / 2);
   return rug;
+}
+
+export function updateAreaRugFur(rug: THREE.Group, time: number) {
+  const update = rug.userData.updateFur as ((t: number) => void) | undefined;
+  update?.(time);
 }
