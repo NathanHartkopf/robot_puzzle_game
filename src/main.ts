@@ -35,7 +35,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xc9d4e3);
 
 const camera = new THREE.PerspectiveCamera(
-  75,
+  69,
   window.innerWidth / window.innerHeight,
   0.05,
   50,
