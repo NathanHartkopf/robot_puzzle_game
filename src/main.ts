@@ -152,6 +152,8 @@ fpvComposer.setPixelRatio(1);
 fpvComposer.setSize(VIEW_WIDTH, VIEW_HEIGHT);
 fpvComposer.addPass(new RenderPass(scene, driverCamera));
 const GRAIN_BASE = 1.26;
+/** Soft ceiling for stutter spikes (was up to ~2.8× base) */
+const GRAIN_STUTTER_MAX = GRAIN_BASE * 1.12;
 const filmPass = new FilmPass(GRAIN_BASE, false);
 fpvComposer.addPass(filmPass);
 fpvComposer.addPass(new OutputPass());
@@ -162,18 +164,20 @@ let grainStutterValue = GRAIN_BASE;
 function updateFilmGrainStutter(delta: number) {
   grainStutterHold -= delta;
   if (grainStutterHold <= 0) {
-    // Brief holds: usually near base, occasional hard dips/spikes
+    // Brief holds: usually near base, occasional dips / mild spikes
     const roll = Math.random();
     if (roll < 0.08) {
       grainStutterValue = GRAIN_BASE * (0.15 + Math.random() * 0.35); // drop-out
       grainStutterHold = 0.03 + Math.random() * 0.07;
     } else if (roll < 0.16) {
-      grainStutterValue = GRAIN_BASE * (1.35 + Math.random() * 0.9); // spike
+      grainStutterValue =
+        GRAIN_BASE * (1.02 + Math.random() * 0.1); // mild spike
       grainStutterHold = 0.02 + Math.random() * 0.05;
     } else {
-      grainStutterValue = GRAIN_BASE * (0.85 + Math.random() * 0.3);
+      grainStutterValue = GRAIN_BASE * (0.85 + Math.random() * 0.27);
       grainStutterHold = 0.04 + Math.random() * 0.12;
     }
+    grainStutterValue = Math.min(grainStutterValue, GRAIN_STUTTER_MAX);
   }
   (filmPass.uniforms as { intensity: { value: number } }).intensity.value =
     grainStutterValue;
