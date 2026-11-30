@@ -147,9 +147,9 @@ export function createPaintedWallMaterial(
         {
           // World-space meters — continuous across walls, no UV period
           vec3 wp = vWallWorldPos;
-          float fine = wallFbm( wp * 14.0 );
-          float blotch = wallFbm( wp * 2.4 + vec3( 5.1, 1.7, 9.3 ) );
-          float mottled = wallFbm( wp * 6.5 + vec3( 2.2, 8.4, 0.6 ) );
+          float fine = wallFbm( wp * 140.0 );
+          float blotch = wallFbm( wp * 24.0 + vec3( 5.1, 1.7, 9.3 ) );
+          float mottled = wallFbm( wp * 65.0 + vec3( 2.2, 8.4, 0.6 ) );
           float shade = 0.93 + 0.07 * fine + 0.04 * blotch + 0.03 * mottled;
           diffuseColor.rgb *= shade;
         }
@@ -160,7 +160,7 @@ export function createPaintedWallMaterial(
         /* glsl */ `
         #include <roughnessmap_fragment>
         {
-          float rNoise = wallFbm( vWallWorldPos * 9.0 + vec3( 11.0, 3.0, 7.0 ) );
+          float rNoise = wallFbm( vWallWorldPos * 90.0 + vec3( 11.0, 3.0, 7.0 ) );
           roughnessFactor = clamp( roughnessFactor + ( rNoise - 0.5 ) * 0.12, 0.55, 1.0 );
         }
         `,
@@ -171,12 +171,12 @@ export function createPaintedWallMaterial(
         #include <normal_fragment_begin>
         {
           // Subtle plaster micro-relief from noise gradients (world space)
-          float eps = 0.035;
+          float eps = 0.0035;
           vec3 wp = vWallWorldPos;
-          float n0 = wallFbm( wp * 18.0 );
-          float nx = wallFbm( ( wp + vec3( eps, 0.0, 0.0 ) ) * 18.0 ) - n0;
-          float ny = wallFbm( ( wp + vec3( 0.0, eps, 0.0 ) ) * 18.0 ) - n0;
-          float nz = wallFbm( ( wp + vec3( 0.0, 0.0, eps ) ) * 18.0 ) - n0;
+          float n0 = wallFbm( wp * 180.0 );
+          float nx = wallFbm( ( wp + vec3( eps, 0.0, 0.0 ) ) * 180.0 ) - n0;
+          float ny = wallFbm( ( wp + vec3( 0.0, eps, 0.0 ) ) * 180.0 ) - n0;
+          float nz = wallFbm( ( wp + vec3( 0.0, 0.0, eps ) ) * 180.0 ) - n0;
           vec3 noiseN = normalize( normal + vec3( nx, ny, nz ) * 0.55 );
           normal = normalize( mix( normal, noiseN, 0.55 ) );
         }
@@ -184,7 +184,7 @@ export function createPaintedWallMaterial(
       );
   };
 
-  material.customProgramCacheKey = () => "cream-wall-world-noise-v1";
+  material.customProgramCacheKey = () => "cream-wall-world-noise-v2-10x";
 
   return material;
 }
