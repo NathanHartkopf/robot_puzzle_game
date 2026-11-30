@@ -93,6 +93,14 @@ laserToggle.className = "laser-toggle";
 laserToggle.textContent = "Laser On";
 topActions.appendChild(laserToggle);
 
+const activateBtn = document.createElement("button");
+activateBtn.type = "button";
+activateBtn.className = "activate-toggle";
+activateBtn.textContent = "Activate";
+activateBtn.disabled = true;
+activateBtn.hidden = true;
+topActions.appendChild(activateBtn);
+
 const controls = document.createElement("div");
 controls.className = "controls";
 controls.innerHTML = `
@@ -731,6 +739,150 @@ function createBaseboards(parent: THREE.Group, trimMat: THREE.Material) {
   }
 }
 
+type KeypadButton = {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshStandardMaterial;
+  digit: number;
+};
+
+type KeypadState = {
+  buttons: KeypadButton[];
+  lcdTexture: THREE.CanvasTexture;
+  lcdCtx: CanvasRenderingContext2D;
+  code: string;
+  armedDigit: number | null;
+  lastTypedDigit: number | null;
+  lastTypedAt: number;
+  flashUntil: number;
+  flashMessage: string | null;
+};
+
+let keypad: KeypadState;
+
+let keypadTime = 0;
+
+function drawLcd() {
+  const { lcdCtx, lcdTexture, code, flashMessage, flashUntil } = keypad;
+  const w = lcdCtx.canvas.width;
+  const h = lcdCtx.canvas.height;
+  lcdCtx.fillStyle = "#0a1a12";
+  lcdCtx.fillRect(0, 0, w, h);
+  lcdCtx.strokeStyle = "#1c3d2a";
+  lcdCtx.lineWidth = 4;
+  lcdCtx.strokeRect(2, 2, w - 4, h - 4);
+
+  const showingFlash = !!(flashMessage && keypadTime < flashUntil);
+  const text = showingFlash ? flashMessage! : code.length > 0 ? code : "----";
+  lcdCtx.fillStyle = showingFlash ? "#7dffb0" : "#5cff9a";
+  lcdCtx.font = "bold 52px monospace";
+  lcdCtx.textAlign = "center";
+  lcdCtx.textBaseline = "middle";
+  lcdCtx.fillText(text.slice(-8), w / 2, h / 2 + 2);
+  lcdTexture.needsUpdate = true;
+}
+
+/** Laser keypad on the far short-wall baseboard (+Z), facing into the room. */
+function createLaserKeypad(parent: THREE.Group) {
+  const group = new THREE.Group();
+  group.name = "laserKeypad";
+
+  const faceZ = Z_MAX - WALL_THICKNESS / 2 - BASEBOARD_DEPTH - 0.008;
+  const btnW = 2.2 * IN;
+  const btnH = 2.8 * IN;
+  const btnD = 0.35 * IN;
+  const gap = 1.1 * IN;
+  const rowWidth = 4 * btnW + 3 * gap;
+  const y = BASEBOARD_HEIGHT * 0.52;
+
+  const buttons: KeypadButton[] = [];
+  for (let i = 0; i < 4; i++) {
+    const digit = i + 1;
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x2a3038,
+      roughness: 0.55,
+      metalness: 0.25,
+      emissive: new THREE.Color(0x1480ff),
+      emissiveIntensity: 0,
+    });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(btnW, btnH, btnD), mat);
+    const x = -rowWidth / 2 + btnW / 2 + i * (btnW + gap);
+    mesh.position.set(x, y, faceZ);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.userData.keypadDigit = digit;
+    mesh.name = `keypadBtn${digit}`;
+    group.add(mesh);
+
+    // Number label on the button face
+    const labelCanvas = document.createElement("canvas");
+    labelCanvas.width = 64;
+    labelCanvas.height = 64;
+    const lctx = labelCanvas.getContext("2d")!;
+    lctx.fillStyle = "#11151a";
+    lctx.fillRect(0, 0, 64, 64);
+    lctx.fillStyle = "#dce3ec";
+    lctx.font = "bold 42px sans-serif";
+    lctx.textAlign = "center";
+    lctx.textBaseline = "middle";
+    lctx.fillText(String(digit), 32, 34);
+    const labelTex = new THREE.CanvasTexture(labelCanvas);
+    labelTex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(
+      new THREE.PlaneGeometry(btnW * 0.7, btnH * 0.7),
+      new THREE.MeshBasicMaterial({ map: labelTex, transparent: true }),
+    );
+    label.position.set(x, y, faceZ - btnD / 2 - 0.001);
+    label.lookAt(x, y, faceZ - 1); // face into the room
+    group.add(label);
+
+    buttons.push({ mesh, mat, digit });
+  }
+
+  // LCD above the button row
+  const lcdW = rowWidth + 1.5 * IN;
+  const lcdH = 2.4 * IN;
+  const lcdCanvas = document.createElement("canvas");
+  lcdCanvas.width = 256;
+  lcdCanvas.height = 96;
+  const lcdCtx = lcdCanvas.getContext("2d")!;
+  const lcdTexture = new THREE.CanvasTexture(lcdCanvas);
+  lcdTexture.colorSpace = THREE.SRGBColorSpace;
+  const lcdMat = new THREE.MeshBasicMaterial({ map: lcdTexture });
+  const lcd = new THREE.Mesh(new THREE.PlaneGeometry(lcdW, lcdH), lcdMat);
+  const lcdY = BASEBOARD_HEIGHT + lcdH / 2 + 0.4 * IN;
+  lcd.position.set(0, lcdY, faceZ - 0.012);
+  lcd.lookAt(0, lcdY, faceZ - 1);
+  lcd.name = "keypadLcd";
+  group.add(lcd);
+
+  // Bezel around LCD
+  const bezel = new THREE.Mesh(
+    new THREE.BoxGeometry(lcdW + 0.4 * IN, lcdH + 0.4 * IN, 0.2 * IN),
+    new THREE.MeshStandardMaterial({
+      color: 0x1a1e24,
+      roughness: 0.6,
+      metalness: 0.4,
+    }),
+  );
+  bezel.position.set(0, lcdY, faceZ + 0.01);
+  group.add(bezel);
+
+  parent.add(group);
+
+  keypad = {
+    buttons,
+    lcdTexture,
+    lcdCtx,
+    code: "",
+    armedDigit: null,
+    lastTypedDigit: null,
+    lastTypedAt: -10,
+    flashUntil: 0,
+    flashMessage: null,
+  };
+  drawLcd();
+}
+
 function createRoom(): THREE.Group {
   const room = new THREE.Group();
 
@@ -850,6 +1002,7 @@ function createRoom(): THREE.Group {
   });
 
   createBaseboards(room, trimMat);
+  createLaserKeypad(room);
   createRafterCeiling(room);
   createCeilingDiscLights(room);
 
@@ -1456,6 +1609,12 @@ const laserOriginWorld = new THREE.Vector3();
 const laserDirWorld = new THREE.Vector3();
 const laserHitPoint = new THREE.Vector3();
 
+function setActivateAvailable(available: boolean) {
+  activateBtn.hidden = !available;
+  activateBtn.disabled = !available;
+  activateBtn.classList.toggle("is-ready", available);
+}
+
 function setLaserOn(on: boolean) {
   const laser = car.userData.laser as LaserState;
   laser.on = on;
@@ -1464,11 +1623,55 @@ function setLaserOn(on: boolean) {
   laser.diodeMat.emissiveIntensity = on ? 2.4 : 0;
   laserToggle.textContent = on ? "Laser Off" : "Laser On";
   laserToggle.classList.toggle("is-on", on);
+  setActivateAvailable(on);
+  if (!on) {
+    keypad.armedDigit = null;
+    for (const btn of keypad.buttons) btn.mat.emissiveIntensity = 0;
+  }
+}
+
+function typeKeypadDigit(digit: number) {
+  // Require leaving a button before re-typing the same digit; always allow after gap
+  const now = keypadTime;
+  if (digit === keypad.lastTypedDigit && now - keypad.lastTypedAt < 0.45) return;
+  keypad.code = (keypad.code + String(digit)).slice(-8);
+  keypad.lastTypedDigit = digit;
+  keypad.lastTypedAt = now;
+  drawLcd();
+}
+
+function updateKeypadFromHit(hitObject: THREE.Object3D | null) {
+  let digit: number | null = null;
+  let obj: THREE.Object3D | null = hitObject;
+  while (obj) {
+    if (typeof obj.userData.keypadDigit === "number") {
+      digit = obj.userData.keypadDigit;
+      break;
+    }
+    obj = obj.parent;
+  }
+
+  for (const btn of keypad.buttons) {
+    const lit = digit === btn.digit;
+    btn.mat.emissiveIntensity = lit ? 2.8 : 0;
+  }
+
+  if (digit !== null) {
+    if (keypad.armedDigit !== digit) {
+      keypad.armedDigit = digit;
+      typeKeypadDigit(digit);
+    }
+  } else {
+    keypad.armedDigit = null;
+  }
 }
 
 function updateLaser() {
   const laser = car.userData.laser as LaserState;
-  if (!laser.on) return;
+  if (!laser.on) {
+    updateKeypadFromHit(null);
+    return;
+  }
 
   laserOriginWorld.copy(laser.tipLocal).applyMatrix4(car.matrixWorld);
   laserDirWorld.set(0, 0, 1).applyQuaternion(car.quaternion).normalize();
@@ -1478,6 +1681,7 @@ function updateLaser() {
   const hits = laserRaycaster.intersectObject(scene, true);
   let length = laser.maxRange;
   laserHitPoint.copy(laserOriginWorld).addScaledVector(laserDirWorld, length);
+  let hitObject: THREE.Object3D | null = null;
 
   for (const hit of hits) {
     // Ignore the robot and the laser meshes themselves
@@ -1493,6 +1697,7 @@ function updateLaser() {
     if (skip) continue;
     length = hit.distance;
     laserHitPoint.copy(hit.point);
+    hitObject = hit.object;
     break;
   }
 
@@ -1507,6 +1712,8 @@ function updateLaser() {
   laserHitPoint.addScaledVector(laserDirWorld, -0.006);
   laser.spot.position.copy(car.worldToLocal(laserHitPoint.clone()));
   laser.spot.quaternion.identity();
+
+  updateKeypadFromHit(hitObject);
 }
 
 laserToggle.addEventListener("pointerdown", (event) => {
@@ -1514,6 +1721,18 @@ laserToggle.addEventListener("pointerdown", (event) => {
   event.preventDefault();
   const laser = car.userData.laser as LaserState;
   setLaserOn(!laser.on);
+});
+
+activateBtn.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.preventDefault();
+  const laser = car.userData.laser as LaserState;
+  if (!laser.on) return;
+  keypad.flashMessage = keypad.code.length > 0 ? keypad.code : "----";
+  keypad.flashUntil = keypadTime + 1.2;
+  keypad.code = "";
+  keypad.lastTypedDigit = null;
+  drawLcd();
 });
 
 window.addEventListener("keydown", (event) => {
@@ -1529,6 +1748,11 @@ window.addEventListener("keydown", (event) => {
 
 function animate() {
   const delta = Math.min(clock.getDelta(), 0.05);
+  keypadTime = clock.elapsedTime;
+  if (keypad.flashMessage && keypadTime >= keypad.flashUntil) {
+    keypad.flashMessage = null;
+    drawLcd();
+  }
   updateCar(delta);
   car.updateMatrixWorld(true);
   updateLaser();

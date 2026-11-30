@@ -114,7 +114,8 @@ canvas.viewport {
 }
 
 .camera-toggle,
-.laser-toggle {
+.laser-toggle,
+.activate-toggle {
   appearance: none;
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(12, 16, 28, 0.72);
@@ -134,9 +135,15 @@ canvas.viewport {
 }
 
 .camera-toggle:hover,
-.laser-toggle:hover {
+.laser-toggle:hover,
+.activate-toggle:hover:not(:disabled) {
   background: rgba(28, 36, 58, 0.88);
   border-color: rgba(255, 255, 255, 0.4);
+}
+
+.activate-toggle:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .camera-toggle.is-ceiling,
@@ -149,6 +156,12 @@ canvas.viewport {
 .laser-toggle:active {
   background: rgba(180, 40, 55, 0.82);
   border-color: rgba(255, 120, 140, 0.9);
+}
+
+.activate-toggle.is-ready,
+.activate-toggle:active:not(:disabled) {
+  background: rgba(40, 150, 90, 0.82);
+  border-color: rgba(120, 220, 160, 0.9);
 }
 
 @media (max-width: 520px) {
