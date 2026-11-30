@@ -659,7 +659,7 @@ function createRoom(): THREE.Group {
   const room = new THREE.Group();
 
   const floorMat = createWarmLvpFloorMaterial(ROOM_WIDTH, ROOM_LENGTH);
-  const wallMat = createPaintedWallMaterial(0xf3eee6);
+  const wallMat = createPaintedWallMaterial(0xf5e6c8);
   const blackWallMat = createBlackMatteMaterial();
   blackWallMat.side = THREE.DoubleSide;
   const trimMat = createWhiteTrimMaterial();

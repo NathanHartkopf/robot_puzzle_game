@@ -63,27 +63,27 @@ export function createWarmLvpFloorMaterial(
 }
 
 export function createPaintedWallMaterial(
-  tint = 0xf3eee6,
+  tint = 0xf5e6c8,
 ): THREE.MeshPhysicalMaterial {
   const map = loadMap("/textures/wall/diff.jpg", THREE.SRGBColorSpace, 8);
   const normalMap = loadMap("/textures/wall/nor.jpg", null, 8);
   const roughnessMap = loadMap("/textures/wall/rough.jpg", null, 8);
   const aoMap = loadMap("/textures/wall/ao.jpg", null, 8);
 
-  // ~1.5m plaster tile
-  setRepeat([map, normalMap, roughnessMap, aoMap], 2.4, 1.6);
+  // Fine plaster grain (~0.2m tile) — much denser than the default ~1.5m
+  setRepeat([map, normalMap, roughnessMap, aoMap], 18, 12);
 
   return new THREE.MeshPhysicalMaterial({
     map,
     normalMap,
     roughnessMap,
     aoMap,
-    normalScale: new THREE.Vector2(0.35, 0.35),
+    normalScale: new THREE.Vector2(0.22, 0.22),
     color: new THREE.Color(tint),
     roughness: 0.88,
     metalness: 0.0,
     envMapIntensity: 0.45,
-    aoMapIntensity: 0.7,
+    aoMapIntensity: 0.55,
     side: THREE.DoubleSide,
   });
 }
