@@ -5,8 +5,10 @@ const IN = FT / 12;
 
 const RUG_SIZE = 12 * FT;
 const FUR_LENGTH = 0.7 * IN;
-const SHELL_COUNT = 22;
-const FUR_DENSITY = 420.0;
+const SHELL_COUNT = 16;
+// The mask itself contains 64 cells. A small repeat count keeps fibers
+// sub-pixel but resolvable at the fixed 1024×768 render resolution.
+const FUR_DENSITY = 4.5;
 
 /**
  * Procedural strand alpha mask — dense tufts with soft falloff for rug pile.
@@ -166,12 +168,12 @@ void main() {
   vec2 furUv = vUv * uDensity;
   float mask = texture2D(uFurMask, furUv).r;
 
-  // Thin strands more toward tips; denser near roots
-  float threshold = mix(0.12, 0.72, vLayer);
+  // Dense roots and progressively sparse, defined tips.
+  float threshold = mix(0.25, 0.83, vLayer);
   if (mask < threshold) discard;
 
-  // Soft strand edges
-  float strand = smoothstep(threshold, threshold + 0.18, mask);
+  // Preserve a small soft edge without alpha-blending shells into haze.
+  float strand = smoothstep(threshold, threshold + 0.10, mask);
 
   vec3 pattern = texture2D(uPattern, vUv).rgb;
   vec3 baseCol = mix(uRootColor, uTipColor, pow(vLayer, 0.85));
@@ -191,18 +193,14 @@ void main() {
   ndl = clamp(ndl, 0.0, 1.0);
 
   // Fiber sheen — Kajiya-ish fake specular along view
-  float sheen = pow(max(0.0, 1.0 - abs(dot(N, V))), 3.0) * 0.35;
-  float tipGlow = pow(vLayer, 2.0) * 0.2;
+  float sheen = pow(max(0.0, 1.0 - abs(dot(N, V))), 4.0) * 0.16;
+  float tipGlow = pow(vLayer, 2.0) * 0.06;
 
   vec3 lit = baseCol * (uAmbient + uLightColor * ndl);
-  lit += uLightColor * (sheen + tipGlow) * 0.35;
-  lit *= strand;
+  lit += uLightColor * (sheen + tipGlow) * 0.22;
+  lit *= mix(0.78, 1.0, strand);
 
-  // Slight alpha so stacked shells blend; tips more transparent
-  float alpha = mix(1.0, 0.35, vLayer) * strand;
-  alpha = clamp(alpha, 0.0, 1.0);
-
-  gl_FragColor = vec4(lit, alpha);
+  gl_FragColor = vec4(lit, 1.0);
 }
 `;
 
@@ -224,17 +222,17 @@ function createFurShellMaterial(
       uFurMask: { value: furMask },
       uPattern: { value: pattern },
       uDensity: { value: FUR_DENSITY },
-      uRootColor: { value: new THREE.Color(0xe8e8ec) },
-      uTipColor: { value: new THREE.Color(0xffffff) },
+      uRootColor: { value: new THREE.Color(0x858482) },
+      uTipColor: { value: new THREE.Color(0xe8e6e1) },
       uLightDir: { value: new THREE.Vector3(0.35, 0.9, 0.25).normalize() },
       uLightColor: { value: new THREE.Color(0xfff7ee) },
-      uAmbient: { value: new THREE.Color(0x6a6a72) },
-      uOcclusion: { value: 0.55 },
+      uAmbient: { value: new THREE.Color(0x585860) },
+      uOcclusion: { value: 0.38 },
     },
-    transparent: true,
+    transparent: false,
     side: THREE.DoubleSide,
-    depthWrite: layer === shellCount - 1,
-    alphaTest: 0.15,
+    depthWrite: true,
+    depthTest: true,
   });
 }
 
@@ -293,7 +291,7 @@ export function createAreaRugNearStairs(zMin: number): THREE.Group {
         pattern,
       );
       mat.uniforms.uFurLength.value = FUR_LENGTH * 1.4;
-      mat.uniforms.uDensity.value = FUR_DENSITY * 1.2;
+      mat.uniforms.uDensity.value = FUR_DENSITY * 1.15;
       materials.push(mat);
       const fin = new THREE.Mesh(fringeGeo, mat);
       fin.position.set(
