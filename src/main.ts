@@ -64,6 +64,14 @@ const OPEN2_X0 = -HALF_W - OPEN2_DEPTH;
 const BASEBOARD_HEIGHT = 5.25 * IN;
 const BASEBOARD_DEPTH = 0.75 * IN;
 
+/** Battery swap dock against the TV / projector (acoustic) wall */
+const BATTERY_STATION_WIDTH = 3 * FT;
+const BATTERY_STATION_DEPTH = 2.25 * FT;
+const BATTERY_STATION_HEIGHT = 2.5 * FT;
+const BATTERY_STATION_Z = DOOR_Z1 + OPEN2_GAP / 2;
+const BATTERY_CHANGE_DURATION_SEC = 30;
+const BATTERY_CHANGE_THRESHOLD = 0.9;
+
 /** Projector wall acoustic paneling (wall between the two openings) */
 const SLAT_WIDTH = 0.5 * IN;
 const SLAT_THICKNESS = 0.25 * IN;
@@ -124,6 +132,10 @@ batteryHud.innerHTML = `
     <p class="battery-dead-title">Battery Change in Progress</p>
     <p class="battery-dead-sub">Resetting</p>
   </div>
+  <button type="button" class="battery-change-btn" hidden>Change battery</button>
+  <div class="battery-changing-msg" hidden>
+    <p class="battery-changing-title">Changing Battery…</p>
+  </div>
 `;
 videoShell.appendChild(batteryHud);
 const batteryMeter = batteryHud.querySelector<HTMLDivElement>(".battery-meter")!;
@@ -131,9 +143,13 @@ const batteryFill = batteryHud.querySelector<HTMLDivElement>(".battery-fill")!;
 const batteryWarn = batteryHud.querySelector<HTMLDivElement>(".battery-warn")!;
 const batteryWarnSecs = batteryHud.querySelector<HTMLSpanElement>(".battery-warn-secs")!;
 const batteryDeadMsg = batteryHud.querySelector<HTMLDivElement>(".battery-dead-msg")!;
+const batteryChangeBtn = batteryHud.querySelector<HTMLButtonElement>(".battery-change-btn")!;
+const batteryChangingMsg = batteryHud.querySelector<HTMLDivElement>(".battery-changing-msg")!;
 /** Wall-clock start of battery drain (clock.elapsedTime); set on first animate tick */
 let batteryStartElapsed: number | null = null;
 let batteryDead = false;
+let batteryChanging = false;
+let batteryChangeEndsAt = 0;
 
 const ptzPad = document.createElement("div");
 ptzPad.className = "ptz-screen";
@@ -771,6 +787,102 @@ function createExteriorStair(
   );
 }
 
+function createBatteryStation(parent: THREE.Group) {
+  const group = new THREE.Group();
+  group.name = "batteryStation";
+
+  const faceX = -HALF_W + WALL_THICKNESS / 2;
+  const padX = faceX + BATTERY_STATION_DEPTH / 2;
+  const z = BATTERY_STATION_Z;
+
+  const padMat = new THREE.MeshStandardMaterial({
+    color: 0x1a222c,
+    roughness: 0.7,
+    metalness: 0.15,
+    emissive: new THREE.Color(0x0a3d2a),
+    emissiveIntensity: 0.35,
+  });
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: 0x2c333c,
+    roughness: 0.45,
+    metalness: 0.55,
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: 0x2ecc71,
+    roughness: 0.4,
+    metalness: 0.2,
+    emissive: new THREE.Color(0x1aaa55),
+    emissiveIntensity: 0.55,
+  });
+
+  // Floor docking pad
+  const pad = new THREE.Mesh(
+    new THREE.BoxGeometry(BATTERY_STATION_DEPTH, 0.02, BATTERY_STATION_WIDTH),
+    padMat,
+  );
+  pad.position.set(padX, 0.011, z);
+  pad.receiveShadow = true;
+  pad.castShadow = false;
+  group.add(pad);
+
+  // Guide rails
+  const railGeo = new THREE.BoxGeometry(BATTERY_STATION_DEPTH * 0.92, 0.04, 0.06);
+  for (const side of [-1, 1]) {
+    const rail = new THREE.Mesh(railGeo, accentMat);
+    rail.position.set(padX, 0.03, z + side * (BATTERY_STATION_WIDTH * 0.42));
+    group.add(rail);
+  }
+
+  // Wall bay / swap cabinet
+  const bay = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, BATTERY_STATION_HEIGHT, BATTERY_STATION_WIDTH * 0.85),
+    frameMat,
+  );
+  bay.position.set(faceX + 0.16, BATTERY_STATION_HEIGHT / 2, z);
+  group.add(bay);
+
+  const slot = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.55, 0.9),
+    new THREE.MeshStandardMaterial({
+      color: 0x0b0e12,
+      roughness: 0.85,
+      metalness: 0.1,
+    }),
+  );
+  slot.position.set(faceX + 0.3, 0.85, z);
+  group.add(slot);
+
+  const pack = new THREE.Mesh(
+    new THREE.BoxGeometry(0.1, 0.42, 0.7),
+    accentMat,
+  );
+  pack.position.set(faceX + 0.34, 0.85, z);
+  group.add(pack);
+
+  // Status light strip
+  const strip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.04, 0.06, BATTERY_STATION_WIDTH * 0.7),
+    accentMat,
+  );
+  strip.position.set(faceX + 0.3, BATTERY_STATION_HEIGHT - 0.2, z);
+  group.add(strip);
+
+  parent.add(group);
+}
+
+function carInBatteryStation(): boolean {
+  const x0 = -HALF_W;
+  const x1 = -HALF_W + BATTERY_STATION_DEPTH + carHalfLength * 0.35;
+  const z0 = BATTERY_STATION_Z - BATTERY_STATION_WIDTH / 2 - carHalfWidth;
+  const z1 = BATTERY_STATION_Z + BATTERY_STATION_WIDTH / 2 + carHalfWidth;
+  return (
+    car.position.x >= x0 &&
+    car.position.x <= x1 &&
+    car.position.z >= z0 &&
+    car.position.z <= z1
+  );
+}
+
 function createProjectorWallPaneling(parent: THREE.Group) {
   const wallLength = OPEN2_GAP;
   const panelBottom = BASEBOARD_HEIGHT;
@@ -1075,6 +1187,7 @@ function createRoom(): THREE.Group {
     -HALF_W,
     DOOR_Z1 + OPEN2_GAP / 2,
   );
+  createBatteryStation(room);
   createProjectorWallPaneling(room);
   const longRemain = Z_MAX - OPEN2_Z1;
   if (longRemain > 0.01) {
@@ -1951,8 +2064,9 @@ function updateCar(delta: number) {
   recordInputSample(elapsed);
   const lagged = getLaggedInput(elapsed);
 
-  // D-pad is camera pan while a PTZ view is active
-  const driveEnabled = cameraMode === "driver";
+  // D-pad is camera pan while a PTZ view is active; freeze while swapping packs
+  const driveEnabled =
+    cameraMode === "driver" && !batteryDead && !batteryChanging;
   let moveTarget = 0;
   let turnTarget = 0;
   if (driveEnabled) {
@@ -2188,20 +2302,64 @@ function refreshCeilingHud() {
   layoutViewport();
 }
 
+function syncBatteryHudVisibility() {
+  // Meter/warn on driver; blackout overlays stay on every camera
+  batteryHud.hidden =
+    !batteryDead && !batteryChanging && cameraMode !== "driver";
+}
+
 function enterBatteryDead() {
   batteryDead = true;
+  batteryChanging = false;
   batteryHud.hidden = false;
+  batteryHud.classList.remove("is-changing");
   batteryHud.classList.add("is-dead");
   batteryMeter.hidden = true;
   batteryWarn.hidden = true;
+  batteryChangeBtn.hidden = true;
+  batteryChangingMsg.hidden = true;
   batteryDeadMsg.hidden = false;
   document.body.classList.add("battery-dead");
+  document.body.classList.remove("battery-changing");
+}
+
+function startBatteryChange(elapsed: number) {
+  if (batteryDead || batteryChanging) return;
+  if (batteryStartElapsed === null) batteryStartElapsed = elapsed;
+  const remaining = Math.max(
+    0,
+    BATTERY_DURATION_SEC - (elapsed - batteryStartElapsed),
+  );
+  if (remaining / BATTERY_DURATION_SEC >= BATTERY_CHANGE_THRESHOLD) return;
+  if (!carInBatteryStation()) return;
+
+  batteryChanging = true;
+  batteryChangeEndsAt = elapsed + BATTERY_CHANGE_DURATION_SEC;
+  batteryHud.hidden = false;
+  batteryHud.classList.add("is-changing");
+  batteryMeter.hidden = true;
+  batteryWarn.hidden = true;
+  batteryChangeBtn.hidden = true;
+  batteryDeadMsg.hidden = true;
+  batteryChangingMsg.hidden = false;
+  document.body.classList.add("battery-changing");
+}
+
+function finishBatteryChange(elapsed: number) {
+  batteryChanging = false;
+  batteryChangeEndsAt = 0;
+  // Full charge: drain clock restarts now
+  batteryStartElapsed = elapsed;
+  batteryHud.classList.remove("is-changing");
+  batteryChangingMsg.hidden = true;
+  batteryMeter.hidden = false;
+  document.body.classList.remove("battery-changing");
+  syncBatteryHudVisibility();
 }
 
 function setCameraMode(mode: CameraMode) {
   cameraMode = mode;
-  // Dead battery blackout stays on every camera until refresh
-  batteryHud.hidden = !batteryDead && mode !== "driver";
+  syncBatteryHudVisibility();
   if (mode === "driver") {
     ceilingFollow = true;
     freeCamToggle.hidden = true;
@@ -2217,6 +2375,15 @@ function setCameraMode(mode: CameraMode) {
 
 function updateBatteryHud(elapsed: number) {
   if (batteryDead) return;
+
+  if (batteryChanging) {
+    if (elapsed >= batteryChangeEndsAt) {
+      finishBatteryChange(elapsed);
+    } else {
+      return;
+    }
+  }
+
   if (batteryStartElapsed === null) batteryStartElapsed = elapsed;
   const remaining = Math.max(
     0,
@@ -2233,12 +2400,25 @@ function updateBatteryHud(elapsed: number) {
     return;
   }
 
-  const warn = remaining <= BATTERY_WARN_SEC;
+  const warn = remaining <= BATTERY_WARN_SEC && cameraMode === "driver";
   batteryWarn.hidden = !warn;
   if (warn) {
     batteryWarnSecs.textContent = String(Math.ceil(remaining));
   }
+
+  const canChange =
+    cameraMode === "driver" &&
+    frac < BATTERY_CHANGE_THRESHOLD &&
+    carInBatteryStation();
+  batteryChangeBtn.hidden = !canChange;
 }
+
+batteryChangeBtn.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  startBatteryChange(clock.elapsedTime);
+});
 
 function enterFreeAim() {
   if (!ceilingFollow) return;

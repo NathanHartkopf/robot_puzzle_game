@@ -286,13 +286,69 @@ body.is-portrait .video-shell {
   opacity: 0.35;
 }
 
-.battery-hud.is-dead {
+.battery-hud.is-dead,
+.battery-hud.is-changing {
   background: #000;
 }
 
 .battery-hud.is-dead .battery-meter,
-.battery-hud.is-dead .battery-warn {
+.battery-hud.is-dead .battery-warn,
+.battery-hud.is-dead .battery-change-btn,
+.battery-hud.is-changing .battery-meter,
+.battery-hud.is-changing .battery-warn,
+.battery-hud.is-changing .battery-change-btn {
   display: none !important;
+}
+
+.battery-change-btn {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 4;
+  transform: translate(-50%, -50%);
+  appearance: none;
+  pointer-events: auto;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(20, 140, 80, 0.92);
+  color: #fff;
+  border-radius: 14px;
+  padding: 14px 22px;
+  min-height: 48px;
+  font-size: clamp(14px, 3vw, 18px);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.battery-change-btn[hidden] {
+  display: none !important;
+}
+
+.battery-change-btn:active {
+  background: rgba(18, 170, 95, 0.96);
+}
+
+.battery-changing-msg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #fff;
+  padding: 24px;
+}
+
+.battery-changing-msg[hidden] {
+  display: none !important;
+}
+
+.battery-changing-title {
+  font-size: clamp(18px, 4vw, 30px);
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
 
 .battery-warn {
@@ -355,7 +411,8 @@ body.is-portrait .video-shell {
   opacity: 0.9;
 }
 
-body.battery-dead canvas.viewport {
+body.battery-dead canvas.viewport,
+body.battery-changing canvas.viewport {
   visibility: hidden;
 }
 
