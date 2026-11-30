@@ -1789,9 +1789,11 @@ function updateFreePtz(delta: number) {
   if (lagged.down) pitchInput -= 1;
 
   if (yawInput !== 0 || pitchInput !== 0) {
-    ptz.freeYaw += yawInput * PTZ_YAW_SPEED * delta;
+    // Keep on-screen pan feel steady: angular rate falls as optical zoom rises
+    const rateScale = 1 / Math.max(1, fovToZoom(ptz.freeFov));
+    ptz.freeYaw += yawInput * PTZ_YAW_SPEED * rateScale * delta;
     ptz.freePitch = THREE.MathUtils.clamp(
-      ptz.freePitch + pitchInput * PTZ_PITCH_SPEED * delta,
+      ptz.freePitch + pitchInput * PTZ_PITCH_SPEED * rateScale * delta,
       PTZ_PITCH_MIN,
       PTZ_PITCH_MAX,
     );
