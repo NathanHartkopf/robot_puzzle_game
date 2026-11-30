@@ -103,6 +103,31 @@ const videoShell = document.createElement("div");
 videoShell.className = "video-shell";
 stage.appendChild(videoShell);
 
+const BATTERY_DURATION_SEC = 5 * 60;
+const BATTERY_WARN_SEC = 60;
+
+const batteryHud = document.createElement("div");
+batteryHud.className = "battery-hud";
+batteryHud.hidden = false; // driver cam is the default view
+batteryHud.innerHTML = `
+  <div class="battery-meter" aria-label="Battery">
+    <div class="battery-shell">
+      <div class="battery-fill"></div>
+    </div>
+    <div class="battery-nub"></div>
+  </div>
+  <div class="battery-warn" hidden>
+    <p class="battery-warn-title">Get to Battery Station!</p>
+    <p class="battery-warn-time"><span class="battery-warn-secs">60</span> seconds of battery remaining</p>
+  </div>
+`;
+videoShell.appendChild(batteryHud);
+const batteryFill = batteryHud.querySelector<HTMLDivElement>(".battery-fill")!;
+const batteryWarn = batteryHud.querySelector<HTMLDivElement>(".battery-warn")!;
+const batteryWarnSecs = batteryHud.querySelector<HTMLSpanElement>(".battery-warn-secs")!;
+/** Wall-clock start of battery drain (clock.elapsedTime); set on first animate tick */
+let batteryStartElapsed: number | null = null;
+
 const ptzPad = document.createElement("div");
 ptzPad.className = "ptz-screen";
 ptzPad.hidden = true;
@@ -2158,6 +2183,7 @@ function refreshCeilingHud() {
 
 function setCameraMode(mode: CameraMode) {
   cameraMode = mode;
+  batteryHud.hidden = mode !== "driver";
   if (mode === "driver") {
     ceilingFollow = true;
     freeCamToggle.hidden = true;
@@ -2168,6 +2194,25 @@ function setCameraMode(mode: CameraMode) {
     layoutViewport();
   } else {
     refreshCeilingHud();
+  }
+}
+
+function updateBatteryHud(elapsed: number) {
+  if (batteryStartElapsed === null) batteryStartElapsed = elapsed;
+  const remaining = Math.max(
+    0,
+    BATTERY_DURATION_SEC - (elapsed - batteryStartElapsed),
+  );
+  const frac = remaining / BATTERY_DURATION_SEC;
+  batteryFill.style.transform = `scaleX(${frac})`;
+  batteryHud.classList.toggle("is-low", remaining <= BATTERY_WARN_SEC);
+  batteryHud.classList.toggle("is-critical", remaining <= 15);
+  batteryHud.classList.toggle("is-empty", remaining <= 0);
+
+  const warn = remaining <= BATTERY_WARN_SEC;
+  batteryWarn.hidden = !warn;
+  if (warn) {
+    batteryWarnSecs.textContent = String(Math.ceil(remaining));
   }
 }
 
@@ -2442,6 +2487,7 @@ function animate() {
     keypad.flashMessage = null;
     drawLcd();
   }
+  updateBatteryHud(keypadTime);
   updateCar(delta);
   car.updateMatrixWorld(true);
   updateLaser();
