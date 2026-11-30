@@ -1355,7 +1355,7 @@ const input = {
 };
 
 const driveSpeed = 0.45;
-const turnSpeed = 1.3;
+const turnSpeed = 0.65;
 /** Delayed control application for every input (seconds) */
 const INPUT_LAG = 0.25;
 /** Short ease onto / off of full speed (seconds to ramp 0→1) */
