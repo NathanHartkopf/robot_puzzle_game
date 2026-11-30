@@ -1,11 +1,19 @@
 import "./style.css";
 import * as THREE from "three";
 
+const FT = 0.3048;
+const ROOM_WIDTH = 12 * FT;
+const ROOM_LENGTH = 24 * FT;
+const ROOM_HEIGHT = 7 * FT;
+const WALL_THICKNESS = 0.15;
+const HALF_W = ROOM_WIDTH / 2;
+const HALF_L = ROOM_LENGTH / 2;
+
 const app = document.querySelector<HTMLDivElement>("#app")!;
 
 const hud = document.createElement("div");
 hud.className = "hud";
-hud.textContent = "Drive the car";
+hud.textContent = "12×24′ room · 7′ ceiling";
 app.appendChild(hud);
 
 const controls = document.createElement("div");
@@ -19,16 +27,14 @@ controls.innerHTML = `
 app.appendChild(controls);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xd6e2f0);
-scene.fog = new THREE.Fog(0xd6e2f0, 40, 120);
+scene.background = new THREE.Color(0xc9d4e3);
 
 const camera = new THREE.PerspectiveCamera(
   75,
   window.innerWidth / window.innerHeight,
-  0.1,
-  200,
+  0.05,
+  50,
 );
-camera.position.set(0, 1.35, 0.2);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -36,36 +42,94 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 app.appendChild(renderer.domElement);
 
-const hemi = new THREE.HemisphereLight(0xf5f8ff, 0xb8c4d4, 1.1);
+const hemi = new THREE.HemisphereLight(0xf4f7fb, 0x9aa6b5, 0.85);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xffffff, 1.35);
-sun.position.set(12, 22, 8);
-sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 60;
-sun.shadow.camera.left = -25;
-sun.shadow.camera.right = 25;
-sun.shadow.camera.top = 25;
-sun.shadow.camera.bottom = -25;
-scene.add(sun);
+const ceilingLight = new THREE.DirectionalLight(0xffffff, 1.15);
+ceilingLight.position.set(0, ROOM_HEIGHT - 0.1, 0);
+ceilingLight.target.position.set(0, 0, 0);
+ceilingLight.castShadow = true;
+ceilingLight.shadow.mapSize.set(1024, 1024);
+ceilingLight.shadow.camera.near = 0.1;
+ceilingLight.shadow.camera.far = ROOM_HEIGHT + 1;
+ceilingLight.shadow.camera.left = -HALF_W;
+ceilingLight.shadow.camera.right = HALF_W;
+ceilingLight.shadow.camera.top = HALF_L;
+ceilingLight.shadow.camera.bottom = -HALF_L;
+scene.add(ceilingLight);
+scene.add(ceilingLight.target);
 
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(200, 200),
-  new THREE.MeshStandardMaterial({
-    color: 0xe8edf4,
-    roughness: 0.95,
+const fill = new THREE.PointLight(0xfff2e0, 0.45, 20);
+fill.position.set(0, ROOM_HEIGHT * 0.7, 0);
+scene.add(fill);
+
+function createRoom(): THREE.Group {
+  const room = new THREE.Group();
+
+  const floorMat = new THREE.MeshStandardMaterial({
+    color: 0xd8dee8,
+    roughness: 0.92,
     metalness: 0.02,
-  }),
-);
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
-scene.add(ground);
+  });
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0xeef2f7,
+    roughness: 0.88,
+    metalness: 0.01,
+    side: THREE.DoubleSide,
+  });
+  const ceilingMat = new THREE.MeshStandardMaterial({
+    color: 0xf7f9fc,
+    roughness: 0.95,
+    metalness: 0.01,
+  });
 
-const grid = new THREE.GridHelper(200, 80, 0xc5cedb, 0xd7dee8);
-grid.position.y = 0.01;
-scene.add(grid);
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_LENGTH),
+    floorMat,
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  room.add(floor);
+
+  const ceiling = new THREE.Mesh(
+    new THREE.PlaneGeometry(ROOM_WIDTH, ROOM_LENGTH),
+    ceilingMat,
+  );
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.y = ROOM_HEIGHT;
+  room.add(ceiling);
+
+  const walls: Array<{ w: number; h: number; d: number; x: number; z: number }> = [
+    { w: ROOM_WIDTH, h: ROOM_HEIGHT, d: WALL_THICKNESS, x: 0, z: HALF_L },
+    { w: ROOM_WIDTH, h: ROOM_HEIGHT, d: WALL_THICKNESS, x: 0, z: -HALF_L },
+    { w: WALL_THICKNESS, h: ROOM_HEIGHT, d: ROOM_LENGTH, x: HALF_W, z: 0 },
+    { w: WALL_THICKNESS, h: ROOM_HEIGHT, d: ROOM_LENGTH, x: -HALF_W, z: 0 },
+  ];
+
+  for (const spec of walls) {
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(spec.w, spec.h, spec.d),
+      wallMat,
+    );
+    wall.position.set(spec.x, ROOM_HEIGHT / 2, spec.z);
+    wall.receiveShadow = true;
+    wall.castShadow = true;
+    room.add(wall);
+  }
+
+  const grid = new THREE.GridHelper(
+    Math.max(ROOM_WIDTH, ROOM_LENGTH),
+    24,
+    0xb7c2d1,
+    0xcbd4e0,
+  );
+  grid.position.y = 0.005;
+  room.add(grid);
+
+  return room;
+}
+
+scene.add(createRoom());
 
 function createCar(): THREE.Group {
   const car = new THREE.Group();
@@ -91,40 +155,41 @@ function createCar(): THREE.Group {
     metalness: 0.1,
   });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.45, 3.2), bodyMat);
-  body.position.y = 0.55;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.16, 0.75), bodyMat);
+  body.position.y = 0.18;
   body.castShadow = true;
   body.receiveShadow = true;
   car.add(body);
 
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 0.9), trimMat);
-  hood.position.set(0, 0.82, 0.85);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.06, 0.22), trimMat);
+  hood.position.set(0, 0.28, 0.2);
   hood.castShadow = true;
   car.add(hood);
 
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.55, 1.4), cabinMat);
-  cabin.position.set(0, 1.05, -0.15);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.34), cabinMat);
+  cabin.position.set(0, 0.34, -0.05);
   cabin.castShadow = true;
+  cabin.visible = false;
   car.add(cabin);
 
   const bumperFront = new THREE.Mesh(
-    new THREE.BoxGeometry(1.85, 0.22, 0.22),
+    new THREE.BoxGeometry(0.46, 0.08, 0.06),
     trimMat,
   );
-  bumperFront.position.set(0, 0.4, 1.55);
+  bumperFront.position.set(0, 0.12, 0.38);
   bumperFront.castShadow = true;
   car.add(bumperFront);
 
   const bumperRear = bumperFront.clone();
-  bumperRear.position.z = -1.55;
+  bumperRear.position.z = -0.38;
   car.add(bumperRear);
 
-  const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.28, 18);
+  const wheelGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.08, 16);
   const wheelOffsets: Array<[number, number, number]> = [
-    [-0.95, 0.35, 1.05],
-    [0.95, 0.35, 1.05],
-    [-0.95, 0.35, -1.05],
-    [0.95, 0.35, -1.05],
+    [-0.24, 0.09, 0.24],
+    [0.24, 0.09, 0.24],
+    [-0.24, 0.09, -0.24],
+    [0.24, 0.09, -0.24],
   ];
 
   for (const [x, y, z] of wheelOffsets) {
@@ -139,6 +204,7 @@ function createCar(): THREE.Group {
 }
 
 const car = createCar();
+car.position.set(0, 0, -HALF_L + 1.2);
 scene.add(car);
 
 const input = {
@@ -148,10 +214,12 @@ const input = {
   right: false,
 };
 
-const driveSpeed = 8;
-const turnSpeed = 2.2;
-const cameraLocalOffset = new THREE.Vector3(0, 1.35, 0.15);
-const cameraLookLocal = new THREE.Vector3(0, 1.35, 8);
+const driveSpeed = 1.6;
+const turnSpeed = 2.4;
+const carHalfLength = 0.42;
+const carHalfWidth = 0.28;
+const cameraLocalOffset = new THREE.Vector3(0, 0.42, 0.05);
+const cameraLookLocal = new THREE.Vector3(0, 0.4, 2.5);
 const cameraWorldPos = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
 
@@ -246,8 +314,10 @@ function updateCar(delta: number) {
     car.position.addScaledVector(direction, move * driveSpeed * delta);
   }
 
-  car.position.x = THREE.MathUtils.clamp(car.position.x, -90, 90);
-  car.position.z = THREE.MathUtils.clamp(car.position.z, -90, 90);
+  const maxX = HALF_W - carHalfWidth - WALL_THICKNESS * 0.5;
+  const maxZ = HALF_L - carHalfLength - WALL_THICKNESS * 0.5;
+  car.position.x = THREE.MathUtils.clamp(car.position.x, -maxX, maxX);
+  car.position.z = THREE.MathUtils.clamp(car.position.z, -maxZ, maxZ);
 }
 
 function updateCamera() {
