@@ -568,14 +568,14 @@ function createProjectorWallPaneling(parent: THREE.Group) {
   });
 
   const woodMat = new THREE.MeshPhysicalMaterial({
-    color: 0xe2c49a,
+    color: 0xb08448,
     roughness: 0.48,
     metalness: 0.0,
     clearcoat: 0.25,
     clearcoatRoughness: 0.35,
-    sheen: 0.15,
-    sheenColor: new THREE.Color(0xd4a06a),
-    sheenRoughness: 0.5,
+    sheen: 0.28,
+    sheenColor: new THREE.Color(0xa87840),
+    sheenRoughness: 0.38,
     envMapIntensity: 0.7,
   });
 
