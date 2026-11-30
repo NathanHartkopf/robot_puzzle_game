@@ -64,7 +64,7 @@ export function createWarmLvpFloorMaterial(
 
 /**
  * Cream painted plaster with aperiodic world-space noise (no UV tiling).
- * Albedo and roughness are driven by multi-octave hash noise in world meters.
+ * Cheap 2-octave value noise for fine grain — no roughness/normal FBM.
  */
 export function createPaintedWallMaterial(
   tint = 0xf5e6c8,
@@ -94,6 +94,7 @@ export function createPaintedWallMaterial(
         `,
       );
 
+    // Cheap 2-octave value noise — fine grain without multi-FBM / gradient relief
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
@@ -111,7 +112,7 @@ export function createPaintedWallMaterial(
           vec3 i = floor( p );
           vec3 f = fract( p );
           f = f * f * ( 3.0 - 2.0 * f );
-          float n000 = wallHash( i + vec3( 0.0, 0.0, 0.0 ) );
+          float n000 = wallHash( i );
           float n100 = wallHash( i + vec3( 1.0, 0.0, 0.0 ) );
           float n010 = wallHash( i + vec3( 0.0, 1.0, 0.0 ) );
           float n110 = wallHash( i + vec3( 1.0, 1.0, 0.0 ) );
@@ -119,24 +120,13 @@ export function createPaintedWallMaterial(
           float n101 = wallHash( i + vec3( 1.0, 0.0, 1.0 ) );
           float n011 = wallHash( i + vec3( 0.0, 1.0, 1.0 ) );
           float n111 = wallHash( i + vec3( 1.0, 1.0, 1.0 ) );
-          float nx00 = mix( n000, n100, f.x );
-          float nx10 = mix( n010, n110, f.x );
-          float nx01 = mix( n001, n101, f.x );
-          float nx11 = mix( n011, n111, f.x );
-          float nxy0 = mix( nx00, nx10, f.y );
-          float nxy1 = mix( nx01, nx11, f.y );
+          float nxy0 = mix( mix( n000, n100, f.x ), mix( n010, n110, f.x ), f.y );
+          float nxy1 = mix( mix( n001, n101, f.x ), mix( n011, n111, f.x ), f.y );
           return mix( nxy0, nxy1, f.z );
         }
 
-        float wallFbm( vec3 p ) {
-          float v = 0.0;
-          float a = 0.5;
-          for ( int i = 0; i < 5; i++ ) {
-            v += a * wallNoise( p );
-            p *= 2.17;
-            a *= 0.5;
-          }
-          return v;
+        float wallFbm2( vec3 p ) {
+          return 0.65 * wallNoise( p ) + 0.35 * wallNoise( p * 2.17 + 3.1 );
         }
         `,
       )
@@ -145,46 +135,15 @@ export function createPaintedWallMaterial(
         /* glsl */ `
         #include <color_fragment>
         {
-          // World-space meters — continuous across walls, no UV period
-          vec3 wp = vWallWorldPos;
-          float fine = wallFbm( wp * 140.0 );
-          float blotch = wallFbm( wp * 24.0 + vec3( 5.1, 1.7, 9.3 ) );
-          float mottled = wallFbm( wp * 65.0 + vec3( 2.2, 8.4, 0.6 ) );
-          float shade = 0.93 + 0.07 * fine + 0.04 * blotch + 0.03 * mottled;
-          diffuseColor.rgb *= shade;
-        }
-        `,
-      )
-      .replace(
-        "#include <roughnessmap_fragment>",
-        /* glsl */ `
-        #include <roughnessmap_fragment>
-        {
-          float rNoise = wallFbm( vWallWorldPos * 90.0 + vec3( 11.0, 3.0, 7.0 ) );
-          roughnessFactor = clamp( roughnessFactor + ( rNoise - 0.5 ) * 0.12, 0.55, 1.0 );
-        }
-        `,
-      )
-      .replace(
-        "#include <normal_fragment_begin>",
-        /* glsl */ `
-        #include <normal_fragment_begin>
-        {
-          // Subtle plaster micro-relief from noise gradients (world space)
-          float eps = 0.0035;
-          vec3 wp = vWallWorldPos;
-          float n0 = wallFbm( wp * 180.0 );
-          float nx = wallFbm( ( wp + vec3( eps, 0.0, 0.0 ) ) * 180.0 ) - n0;
-          float ny = wallFbm( ( wp + vec3( 0.0, eps, 0.0 ) ) * 180.0 ) - n0;
-          float nz = wallFbm( ( wp + vec3( 0.0, 0.0, eps ) ) * 180.0 ) - n0;
-          vec3 noiseN = normalize( normal + vec3( nx, ny, nz ) * 0.55 );
-          normal = normalize( mix( normal, noiseN, 0.55 ) );
+          float fine = wallFbm2( vWallWorldPos * 140.0 );
+          float blotch = wallNoise( vWallWorldPos * 24.0 + vec3( 5.1, 1.7, 9.3 ) );
+          diffuseColor.rgb *= 0.94 + 0.08 * fine + 0.04 * blotch;
         }
         `,
       );
   };
 
-  material.customProgramCacheKey = () => "cream-wall-world-noise-v2-10x";
+  material.customProgramCacheKey = () => "cream-wall-world-noise-v3-cheap";
 
   return material;
 }

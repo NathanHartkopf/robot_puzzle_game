@@ -1,7 +1,6 @@
 import "./style.css";
 import * as THREE from "three";
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
-import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   createBlackMatteMaterial,
@@ -101,14 +100,12 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(1);
 renderer.setSize(VIEW_WIDTH, VIEW_HEIGHT, false);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.BasicShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.domElement.classList.add("viewport");
 app.appendChild(renderer.domElement);
-
-RectAreaLightUniformsLib.init();
 
 function layoutViewport() {
   const winW = window.innerWidth;
@@ -130,7 +127,7 @@ function layoutViewport() {
 
 layoutViewport();
 
-const hemi = new THREE.HemisphereLight(0xfff0dd, 0x6a5644, 0.12);
+const hemi = new THREE.HemisphereLight(0xfff0dd, 0x6a5644, 0.28);
 scene.add(hemi);
 
 const DISC_DIAMETER = 2 * IN;
@@ -144,32 +141,29 @@ async function loadEnvironment() {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envMap = pmrem.fromEquirectangular(envTex).texture;
   scene.environment = envMap;
-  scene.environmentIntensity = 0.28;
+  scene.environmentIntensity = 0.38;
   envTex.dispose();
   pmrem.dispose();
 }
 
 function createCeilingDiscLights(parent: THREE.Group) {
-  const lensMat = new THREE.MeshPhysicalMaterial({
+  // Visual fixtures only — actual lighting comes from a few Point/Spot lights below
+  const lensMat = new THREE.MeshStandardMaterial({
     color: 0xfff8ee,
     emissive: new THREE.Color(0xffe2b0),
-    emissiveIntensity: 3.4,
-    roughness: 0.18,
+    emissiveIntensity: 4.2,
+    roughness: 0.35,
     metalness: 0.0,
-    transmission: 0.15,
-    thickness: 0.02,
-    transparent: true,
-    opacity: 0.98,
   });
-  const bezelMat = new THREE.MeshPhysicalMaterial({
+  const bezelMat = new THREE.MeshStandardMaterial({
     color: 0xb9b0a3,
-    roughness: 0.38,
+    roughness: 0.42,
     metalness: 0.85,
-    envMapIntensity: 0.8,
+    envMapIntensity: 0.7,
   });
 
-  const lensGeo = new THREE.CylinderGeometry(DISC_RADIUS * 0.92, DISC_RADIUS * 0.92, 0.006, 48);
-  const bezelGeo = new THREE.CylinderGeometry(DISC_RADIUS, DISC_RADIUS, 0.004, 48);
+  const lensGeo = new THREE.CylinderGeometry(DISC_RADIUS * 0.92, DISC_RADIUS * 0.92, 0.006, 16);
+  const bezelGeo = new THREE.CylinderGeometry(DISC_RADIUS, DISC_RADIUS, 0.004, 16);
 
   for (let row = 0; row < LIGHT_ROWS; row++) {
     for (let col = 0; col < LIGHT_COLS; col++) {
@@ -183,47 +177,47 @@ function createCeilingDiscLights(parent: THREE.Group) {
 
       const bezel = new THREE.Mesh(bezelGeo, bezelMat);
       bezel.position.y = 0.001;
+      bezel.castShadow = false;
+      bezel.receiveShadow = false;
       fixture.add(bezel);
 
       const lens = new THREE.Mesh(lensGeo, lensMat);
       lens.position.y = -0.002;
+      lens.castShadow = false;
+      lens.receiveShadow = false;
       fixture.add(lens);
-
-      // Soft rectangular area light matching the disc face
-      const area = new THREE.RectAreaLight(
-        0xfff0d8,
-        28,
-        DISC_DIAMETER * 0.95,
-        DISC_DIAMETER * 0.95,
-      );
-      area.position.set(0, -0.01, 0);
-      area.rotation.x = -Math.PI / 2;
-      fixture.add(area);
-
-      // Soft keyed shadow from a couple of cans (area lights don't cast shadows)
-      if ((row === 2 || row === 3) && col === 1) {
-        const spot = new THREE.SpotLight(0xfff1df, 12, 9, Math.PI / 2.6, 0.72, 1.2);
-        spot.position.set(0, -0.03, 0);
-        spot.target.position.set(0, -2, 0);
-        fixture.add(spot.target);
-        spot.castShadow = true;
-        spot.shadow.mapSize.set(1024, 1024);
-        spot.shadow.bias = -0.00015;
-        spot.shadow.normalBias = 0.02;
-        spot.shadow.radius = 3;
-        spot.shadow.camera.near = 0.05;
-        spot.shadow.camera.far = ROOM_HEIGHT + 1.5;
-        fixture.add(spot);
-      }
 
       parent.add(fixture);
     }
   }
 
+  // 3 point lights cover the 24' bay (replaces 18 RectAreaLights)
+  for (let i = 0; i < 3; i++) {
+    const z = Z_MIN + ((i + 0.5) / 3) * ROOM_LENGTH_MAIN;
+    const point = new THREE.PointLight(0xfff0d8, 48, 13, 1.15);
+    point.position.set(0, ROOM_HEIGHT - 0.04, z);
+    point.castShadow = false;
+    parent.add(point);
+  }
+
+  // Single soft key for robot contact shadow on the floor
+  const key = new THREE.SpotLight(0xfff1df, 16, 11, Math.PI / 2.5, 0.7, 1.2);
+  key.position.set(0, ROOM_HEIGHT - 0.05, ROOM_CENTER_Z - ROOM_EXTENSION / 2);
+  key.target.position.set(0, 0, ROOM_CENTER_Z - ROOM_EXTENSION / 2);
+  key.castShadow = true;
+  key.shadow.mapSize.set(512, 512);
+  key.shadow.bias = -0.0002;
+  key.shadow.normalBias = 0.02;
+  key.shadow.camera.near = 0.1;
+  key.shadow.camera.far = ROOM_HEIGHT + 1.5;
+  parent.add(key.target);
+  parent.add(key);
+
   // Gentle fill for the unlit 7' extension bay
-  const extensionFill = new THREE.SpotLight(0xffe8c8, 6.5, 12, Math.PI / 2.4, 0.8, 1.4);
+  const extensionFill = new THREE.SpotLight(0xffe8c8, 8, 12, Math.PI / 2.4, 0.8, 1.4);
   extensionFill.position.set(0, ROOM_HEIGHT - 0.05, Z_MAX - 1.5);
   extensionFill.target.position.set(0, 0, Z_MAX - 2.5);
+  extensionFill.castShadow = false;
   parent.add(extensionFill.target);
   parent.add(extensionFill);
 }
@@ -249,8 +243,8 @@ function createRafterCeiling(parent: THREE.Group) {
     if (z > Z_MAX + 0.01) break;
     const rafter = new THREE.Mesh(rafterGeo, rafterMat);
     rafter.position.set(0, ROOM_HEIGHT + RAFTER_DEPTH / 2, z);
-    rafter.castShadow = true;
-    rafter.receiveShadow = true;
+    rafter.castShadow = false;
+    rafter.receiveShadow = false;
     parent.add(rafter);
   }
 }
@@ -276,8 +270,8 @@ function addWall(
   );
   const wall = new THREE.Mesh(geo, mat);
   wall.position.set(x, y, z);
-  wall.receiveShadow = true;
-  wall.castShadow = true;
+  wall.receiveShadow = false;
+  wall.castShadow = false;
   parent.add(wall);
 }
 
@@ -352,7 +346,7 @@ function createWallOpening(options: {
   );
   openingFloor.rotation.x = -Math.PI / 2;
   openingFloor.position.set(xCenter, 0.001, zCenter);
-  openingFloor.receiveShadow = true;
+  openingFloor.receiveShadow = false;
   parent.add(openingFloor);
 
   // +Z jamb wall (above stair landing when stairs are present)
@@ -487,8 +481,8 @@ function createExteriorStair(
   underGeo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   underGeo.computeVertexNormals();
   const underMesh = new THREE.Mesh(underGeo, wallMat);
-  underMesh.castShadow = true;
-  underMesh.receiveShadow = true;
+  underMesh.castShadow = false;
+  underMesh.receiveShadow = false;
   parent.add(underMesh);
 
   // Visible angled wall panel on the vestibule face (follows the staircase)
@@ -499,8 +493,8 @@ function createExteriorStair(
   );
   angledWall.rotation.x = -Math.PI / 4;
   angledWall.position.set(xOuter - WALL_THICKNESS / 2, STAIR_RISE / 2, z0 + STAIR_RUN / 2);
-  angledWall.castShadow = true;
-  angledWall.receiveShadow = true;
+  angledWall.castShadow = false;
+  angledWall.receiveShadow = false;
   parent.add(angledWall);
 
   // Steps: equal riser/tread for true 45°
@@ -515,8 +509,8 @@ function createExteriorStair(
       stairMat,
     );
     treadMesh.position.set(xCenter, stepY - 0.022, stepZ0 + tread / 2);
-    treadMesh.castShadow = true;
-    treadMesh.receiveShadow = true;
+    treadMesh.castShadow = false;
+    treadMesh.receiveShadow = false;
     parent.add(treadMesh);
 
     const riserMesh = new THREE.Mesh(
@@ -524,8 +518,8 @@ function createExteriorStair(
       stairMat,
     );
     riserMesh.position.set(xCenter, stepY - riser / 2, stepZ0 + 0.02);
-    riserMesh.castShadow = true;
-    riserMesh.receiveShadow = true;
+    riserMesh.castShadow = false;
+    riserMesh.receiveShadow = false;
     parent.add(riserMesh);
   }
 
@@ -535,8 +529,8 @@ function createExteriorStair(
     stairMat,
   );
   landing.position.set(xCenter, STAIR_RISE + 0.025, z1 - 0.15);
-  landing.castShadow = true;
-  landing.receiveShadow = true;
+  landing.castShadow = false;
+  landing.receiveShadow = false;
   parent.add(landing);
 
   // Baseboard only on the flat 32" approach near the short wall
@@ -583,7 +577,7 @@ function createProjectorWallPaneling(parent: THREE.Group) {
   );
   backing.position.set(faceX + 0.01, panelBottom + panelHeight / 2, zCenter);
   backing.castShadow = false;
-  backing.receiveShadow = true;
+  backing.receiveShadow = false;
   parent.add(backing);
 
   // Fit as many 1/2" slats with 1/2" gaps as will fit, centered on the wall.
@@ -608,7 +602,7 @@ function createProjectorWallPaneling(parent: THREE.Group) {
 
   const slats = new THREE.Mesh(merged, woodMat);
   slats.castShadow = false;
-  slats.receiveShadow = true;
+  slats.receiveShadow = false;
   slats.frustumCulled = true;
   parent.add(slats);
 }
