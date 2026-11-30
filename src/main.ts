@@ -87,11 +87,11 @@ cameraToggle.className = "camera-toggle";
 cameraToggle.textContent = "Ceiling Cam";
 topActions.appendChild(cameraToggle);
 
-const probeToggle = document.createElement("button");
-probeToggle.type = "button";
-probeToggle.className = "probe-toggle";
-probeToggle.textContent = "Extend Probe";
-topActions.appendChild(probeToggle);
+const laserToggle = document.createElement("button");
+laserToggle.type = "button";
+laserToggle.className = "laser-toggle";
+laserToggle.textContent = "Laser On";
+topActions.appendChild(laserToggle);
 
 const controls = document.createElement("div");
 controls.className = "controls";
@@ -111,7 +111,7 @@ const VIEW_WIDTH = 1024;
 const VIEW_HEIGHT = 768;
 const VIEW_ASPECT = VIEW_WIDTH / VIEW_HEIGHT;
 
-// Tiny near plane — robot is only inches across; 0.05m was clipping the roof probe
+// Tiny near plane — robot is only inches across; 0.05m was clipping the roof laser
 const driverCamera = new THREE.PerspectiveCamera(69, VIEW_ASPECT, 0.001, 50);
 /**
  * Ceiling PTZ auto-zoom: keep the robot a constant on-screen size.
@@ -937,56 +937,87 @@ function createCar(): THREE.Group {
     car.add(wheel);
   }
 
-  // Roof probe — extends 1" past the front bumper when deployed
-  const probeMat = new THREE.MeshStandardMaterial({
-    color: 0xc0c6ce,
-    roughness: 0.35,
-    metalness: 0.85,
-    envMapIntensity: 0.7,
-  });
-  const probeTipMat = new THREE.MeshStandardMaterial({
-    color: 0xe8b84a,
+  // Roof laser pointer — barrel fixed 1" past the nose; beam toggles on/off
+  const barrelMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1c20,
     roughness: 0.4,
-    metalness: 0.55,
-    emissive: new THREE.Color(0x3a2808),
-    emissiveIntensity: 0.25,
+    metalness: 0.7,
+    envMapIntensity: 0.55,
+  });
+  const diodeMat = new THREE.MeshStandardMaterial({
+    color: 0xff2a3a,
+    roughness: 0.35,
+    metalness: 0.2,
+    emissive: new THREE.Color(0xff1020),
+    emissiveIntensity: 0,
+  });
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xff3348,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const spotMat = new THREE.MeshBasicMaterial({
+    color: 0xff6677,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
   });
 
-  const PROBE_PAST_FRONT = 1 * IN;
-  const probeLength = ROBOT_LENGTH * 0.72 + PROBE_PAST_FRONT;
-  const probeY = ROBOT_HEIGHT + 0.012;
-  const probeTipRetractedZ = ROBOT_LENGTH * 0.42;
-  const probeTipExtendedZ = ROBOT_LENGTH / 2 + PROBE_PAST_FRONT;
+  const LASER_PAST_FRONT = 1 * IN;
+  const laserY = ROBOT_HEIGHT + 0.012;
+  const laserTipZ = ROBOT_LENGTH / 2 + LASER_PAST_FRONT;
+  const barrelLength = ROBOT_LENGTH * 0.55 + LASER_PAST_FRONT;
+  const LASER_MAX_RANGE = 14;
 
-  const probeMount = new THREE.Mesh(
-    new THREE.BoxGeometry(ROBOT_WIDTH * 0.18, 0.01, ROBOT_LENGTH * 0.16),
-    probeMat,
+  const laserMount = new THREE.Mesh(
+    new THREE.BoxGeometry(ROBOT_WIDTH * 0.16, 0.009, ROBOT_LENGTH * 0.14),
+    barrelMat,
   );
-  probeMount.position.set(0, ROBOT_HEIGHT + 0.002, -ROBOT_LENGTH * 0.08);
-  probeMount.castShadow = false;
-  car.add(probeMount);
+  laserMount.position.set(0, ROBOT_HEIGHT + 0.002, -ROBOT_LENGTH * 0.05);
+  laserMount.castShadow = false;
+  car.add(laserMount);
 
-  const probeShaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0035, 0.0035, probeLength, 10),
-    probeMat,
+  const laserBarrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0032, 0.0038, barrelLength, 12),
+    barrelMat,
   );
-  probeShaft.rotation.x = Math.PI / 2;
-  probeShaft.castShadow = false;
-  car.add(probeShaft);
+  laserBarrel.rotation.x = Math.PI / 2;
+  laserBarrel.position.set(0, laserY, laserTipZ - barrelLength / 2);
+  laserBarrel.castShadow = false;
+  car.add(laserBarrel);
 
-  const probeTip = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 10, 8), probeTipMat);
-  probeTip.castShadow = false;
-  car.add(probeTip);
+  const laserDiode = new THREE.Mesh(new THREE.SphereGeometry(0.0042, 10, 8), diodeMat);
+  laserDiode.position.set(0, laserY, laserTipZ);
+  laserDiode.castShadow = false;
+  car.add(laserDiode);
 
-  car.userData.probe = {
-    shaft: probeShaft,
-    tip: probeTip,
-    length: probeLength,
-    y: probeY,
-    tipRetractedZ: probeTipRetractedZ,
-    tipExtendedZ: probeTipExtendedZ,
-    amount: 0,
-    extended: false,
+  const laserBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0011, 0.0011, 1, 8),
+    beamMat,
+  );
+  laserBeam.rotation.x = Math.PI / 2;
+  laserBeam.visible = false;
+  laserBeam.castShadow = false;
+  laserBeam.renderOrder = 2;
+  car.add(laserBeam);
+
+  const laserSpot = new THREE.Mesh(new THREE.CircleGeometry(0.012, 20), spotMat);
+  laserSpot.visible = false;
+  laserSpot.castShadow = false;
+  laserSpot.renderOrder = 3;
+  car.add(laserSpot);
+
+  car.userData.laser = {
+    diode: laserDiode,
+    diodeMat,
+    beam: laserBeam,
+    spot: laserSpot,
+    tipLocal: new THREE.Vector3(0, laserY, laserTipZ),
+    maxRange: LASER_MAX_RANGE,
+    on: false,
   };
 
   return car;
@@ -1080,7 +1111,7 @@ const MOVE_RAMP_TIME = 0.18;
 const moveRampRate = 1 / MOVE_RAMP_TIME;
 const carHalfLength = ROBOT_LENGTH / 2;
 const carHalfWidth = ROBOT_WIDTH / 2;
-// Sit just above the roof probe so the shaft isn't inside the near clip volume
+// Sit just above the roof laser so the barrel isn't inside the near clip volume
 const cameraLocalOffset = new THREE.Vector3(0, ROBOT_HEIGHT + 0.022, -ROBOT_LENGTH * 0.06);
 const cameraLookLocal = new THREE.Vector3(0, ROBOT_HEIGHT * 0.55, 2);
 const cameraWorldPos = new THREE.Vector3();
@@ -1399,49 +1430,78 @@ cameraToggle.addEventListener("pointerdown", (event) => {
   setCameraMode(cameraMode === "driver" ? "ceiling" : "driver");
 });
 
-const PROBE_ANIM_RATE = 3.5;
-
-type ProbeState = {
-  shaft: THREE.Mesh;
-  tip: THREE.Mesh;
-  length: number;
-  y: number;
-  tipRetractedZ: number;
-  tipExtendedZ: number;
-  amount: number;
-  extended: boolean;
+type LaserState = {
+  diode: THREE.Mesh;
+  diodeMat: THREE.MeshStandardMaterial;
+  beam: THREE.Mesh;
+  spot: THREE.Mesh;
+  tipLocal: THREE.Vector3;
+  maxRange: number;
+  on: boolean;
 };
 
-function setProbeExtended(extended: boolean) {
-  const probe = car.userData.probe as ProbeState;
-  probe.extended = extended;
-  probeToggle.textContent = extended ? "Retract Probe" : "Extend Probe";
-  probeToggle.classList.toggle("is-extended", extended);
+const laserRaycaster = new THREE.Raycaster();
+const laserOriginWorld = new THREE.Vector3();
+const laserDirWorld = new THREE.Vector3();
+const laserHitPoint = new THREE.Vector3();
+
+function setLaserOn(on: boolean) {
+  const laser = car.userData.laser as LaserState;
+  laser.on = on;
+  laser.beam.visible = on;
+  laser.spot.visible = on;
+  laser.diodeMat.emissiveIntensity = on ? 2.4 : 0;
+  laserToggle.textContent = on ? "Laser Off" : "Laser On";
+  laserToggle.classList.toggle("is-on", on);
 }
 
-function updateProbe(delta: number) {
-  const probe = car.userData.probe as ProbeState;
-  const target = probe.extended ? 1 : 0;
-  if (probe.amount < target) {
-    probe.amount = Math.min(target, probe.amount + PROBE_ANIM_RATE * delta);
-  } else if (probe.amount > target) {
-    probe.amount = Math.max(target, probe.amount - PROBE_ANIM_RATE * delta);
+function updateLaser() {
+  const laser = car.userData.laser as LaserState;
+  if (!laser.on) return;
+
+  laserOriginWorld.copy(laser.tipLocal).applyMatrix4(car.matrixWorld);
+  laserDirWorld.set(0, 0, 1).applyQuaternion(car.quaternion).normalize();
+
+  laserRaycaster.set(laserOriginWorld, laserDirWorld);
+  laserRaycaster.far = laser.maxRange;
+  const hits = laserRaycaster.intersectObject(scene, true);
+  let length = laser.maxRange;
+  laserHitPoint.copy(laserOriginWorld).addScaledVector(laserDirWorld, length);
+
+  for (const hit of hits) {
+    // Ignore the robot and the laser meshes themselves
+    let obj: THREE.Object3D | null = hit.object;
+    let skip = false;
+    while (obj) {
+      if (obj === car) {
+        skip = true;
+        break;
+      }
+      obj = obj.parent;
+    }
+    if (skip) continue;
+    length = hit.distance;
+    laserHitPoint.copy(hit.point);
+    break;
   }
 
-  const tipZ = THREE.MathUtils.lerp(
-    probe.tipRetractedZ,
-    probe.tipExtendedZ,
-    probe.amount,
+  laser.beam.position.set(
+    laser.tipLocal.x,
+    laser.tipLocal.y,
+    laser.tipLocal.z + length / 2,
   );
-  probe.tip.position.set(0, probe.y, tipZ);
-  probe.shaft.position.set(0, probe.y, tipZ - probe.length / 2);
+  laser.beam.scale.set(1, length, 1);
+
+  // Spot sits on the hit surface, facing back along the beam
+  laser.spot.position.copy(car.worldToLocal(laserHitPoint.clone()));
+  laser.spot.lookAt(laser.tipLocal);
 }
 
-probeToggle.addEventListener("pointerdown", (event) => {
+laserToggle.addEventListener("pointerdown", (event) => {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   event.preventDefault();
-  const probe = car.userData.probe as ProbeState;
-  setProbeExtended(!probe.extended);
+  const laser = car.userData.laser as LaserState;
+  setLaserOn(!laser.on);
 });
 
 window.addEventListener("keydown", (event) => {
@@ -1449,16 +1509,17 @@ window.addEventListener("keydown", (event) => {
   if (event.key.toLowerCase() === "c") {
     setCameraMode(cameraMode === "driver" ? "ceiling" : "driver");
   }
-  if (event.key.toLowerCase() === "p") {
-    const probe = car.userData.probe as ProbeState;
-    setProbeExtended(!probe.extended);
+  if (event.key.toLowerCase() === "l") {
+    const laser = car.userData.laser as LaserState;
+    setLaserOn(!laser.on);
   }
 });
 
 function animate() {
   const delta = Math.min(clock.getDelta(), 0.05);
   updateCar(delta);
-  updateProbe(delta);
+  car.updateMatrixWorld(true);
+  updateLaser();
   updateCamera();
   if (cameraMode === "driver") {
     updateFilmGrainStutter(delta);
