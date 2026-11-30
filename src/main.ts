@@ -1,6 +1,10 @@
 import "./style.css";
 import * as THREE from "three";
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { FilmPass } from "three/examples/jsm/postprocessing/FilmPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   createBlackMatteMaterial,
@@ -131,6 +135,14 @@ renderer.toneMappingExposure = 0.78;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.domElement.classList.add("viewport");
 app.appendChild(renderer.domElement);
+
+/** FPV-only film grain (ceiling cam stays clean) */
+const fpvComposer = new EffectComposer(renderer);
+fpvComposer.setPixelRatio(1);
+fpvComposer.setSize(VIEW_WIDTH, VIEW_HEIGHT);
+fpvComposer.addPass(new RenderPass(scene, driverCamera));
+fpvComposer.addPass(new FilmPass(0.2, false));
+fpvComposer.addPass(new OutputPass());
 
 function layoutViewport() {
   const winW = window.innerWidth;
@@ -1305,8 +1317,11 @@ function animate() {
   const delta = Math.min(clock.getDelta(), 0.05);
   updateCar(delta);
   updateCamera();
-  const activeCamera = cameraMode === "driver" ? driverCamera : ceilingCamera;
-  renderer.render(scene, activeCamera);
+  if (cameraMode === "driver") {
+    fpvComposer.render(delta);
+  } else {
+    renderer.render(scene, ceilingCamera);
+  }
   requestAnimationFrame(animate);
 }
 
