@@ -1550,7 +1550,9 @@ window.addEventListener("resize", () => {
   layoutViewport();
 });
 
-/** iOS / mobile landscape: enter browser fullscreen so the Safari tab bar hides. */
+/** Landscape immersive mode: real fullscreen where supported; Home Screen on iPhone. */
+const FS_DISMISS_KEY = "rp_fs_dismissed";
+
 function isStandaloneDisplay(): boolean {
   return (
     window.matchMedia("(display-mode: standalone)").matches ||
@@ -1568,6 +1570,11 @@ function isCoarsePointer(): boolean {
   return window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
 }
 
+function isIPhoneLike(): boolean {
+  // iPhone/iPod — Element Fullscreen API is not available (video-only)
+  return /iPhone|iPod/i.test(navigator.userAgent);
+}
+
 function isFullscreenActive(): boolean {
   const doc = document as Document & {
     webkitFullscreenElement?: Element | null;
@@ -1575,21 +1582,40 @@ function isFullscreenActive(): boolean {
   return Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
 }
 
-function getFullscreenElement(): Element {
-  // Prefer #app — iOS Safari is pickier about which node may enter fullscreen
-  return app;
-}
-
-async function requestAppFullscreen(): Promise<boolean> {
-  if (isFullscreenActive() || isStandaloneDisplay()) return true;
-  const el = getFullscreenElement() as HTMLElement & {
+function canUseElementFullscreen(): boolean {
+  if (isIPhoneLike()) return false;
+  const doc = document as Document & { webkitFullscreenEnabled?: boolean };
+  if (doc.fullscreenEnabled === false && !doc.webkitFullscreenEnabled) {
+    return false;
+  }
+  const el = document.documentElement as HTMLElement & {
+    requestFullscreen?: () => Promise<void>;
     webkitRequestFullscreen?: () => void;
     webkitRequestFullScreen?: () => void;
   };
+  return (
+    typeof el.requestFullscreen === "function" ||
+    typeof el.webkitRequestFullscreen === "function" ||
+    typeof el.webkitRequestFullScreen === "function"
+  );
+}
+
+type FullscreenCapable = HTMLElement & {
+  requestFullscreen?: (options?: FullscreenOptions) => Promise<void>;
+  webkitRequestFullscreen?: () => void;
+  webkitRequestFullScreen?: () => void;
+};
+
+async function tryFullscreenOn(el: FullscreenCapable): Promise<boolean> {
   try {
     if (typeof el.requestFullscreen === "function") {
-      await el.requestFullscreen({ navigationUI: "hide" });
-      return true;
+      try {
+        await el.requestFullscreen({ navigationUI: "hide" });
+      } catch {
+        // Older WebKit rejects the options bag — retry bare
+        await el.requestFullscreen();
+      }
+      return isFullscreenActive();
     }
     if (typeof el.webkitRequestFullscreen === "function") {
       el.webkitRequestFullscreen();
@@ -1600,7 +1626,17 @@ async function requestAppFullscreen(): Promise<boolean> {
       return true;
     }
   } catch {
-    // User gesture missing or browser blocked fullscreen
+    // blocked / unsupported
+  }
+  return false;
+}
+
+async function requestAppFullscreen(): Promise<boolean> {
+  if (isFullscreenActive() || isStandaloneDisplay()) return true;
+  if (!canUseElementFullscreen()) return false;
+  // Try several roots — iPad Safari is picky about the target node
+  for (const el of [app, document.body, document.documentElement]) {
+    if (await tryFullscreenOn(el as FullscreenCapable)) return true;
   }
   return isFullscreenActive();
 }
@@ -1624,51 +1660,85 @@ async function exitAppFullscreen(): Promise<void> {
   }
 }
 
-const fsPrompt = document.createElement("button");
-fsPrompt.type = "button";
+function wasFsDismissed(): boolean {
+  try {
+    return sessionStorage.getItem(FS_DISMISS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function dismissFsPrompt() {
+  try {
+    sessionStorage.setItem(FS_DISMISS_KEY, "1");
+  } catch {
+    // ignore
+  }
+  syncFullscreenPrompt();
+}
+
+const fsPrompt = document.createElement("div");
 fsPrompt.className = "fs-prompt";
 fsPrompt.hidden = true;
-fsPrompt.textContent = "Tap for fullscreen";
+fsPrompt.innerHTML = `
+  <div class="fs-prompt-card">
+    <p class="fs-prompt-title">Play fullscreen</p>
+    <p class="fs-prompt-body"></p>
+    <div class="fs-prompt-actions">
+      <button type="button" class="fs-prompt-primary"></button>
+      <button type="button" class="fs-prompt-secondary">Not now</button>
+    </div>
+  </div>
+`;
 app.appendChild(fsPrompt);
+
+const fsBody = fsPrompt.querySelector<HTMLParagraphElement>(".fs-prompt-body")!;
+const fsPrimary = fsPrompt.querySelector<HTMLButtonElement>(".fs-prompt-primary")!;
+const fsSecondary = fsPrompt.querySelector<HTMLButtonElement>(".fs-prompt-secondary")!;
+
+function configureFsPrompt() {
+  if (canUseElementFullscreen()) {
+    fsBody.textContent = "Hide the browser bars for a larger view.";
+    fsPrimary.textContent = "Go fullscreen";
+    fsPrimary.onclick = () => {
+      void requestAppFullscreen().then((ok) => {
+        if (!ok) {
+          // Fall through to Home Screen instructions if the API no-ops
+          showHomeScreenHelp();
+          return;
+        }
+        syncFullscreenPrompt();
+      });
+    };
+  } else {
+    showHomeScreenHelp();
+  }
+}
+
+function showHomeScreenHelp() {
+  fsBody.innerHTML =
+    "iPhone Safari can’t hide the tab bar from a website. " +
+    "Tap <strong>Share</strong> → <strong>Add to Home Screen</strong>, " +
+    "then open <strong>Robot Puzzle</strong> from your Home Screen for true fullscreen.";
+  fsPrimary.textContent = "Got it";
+  fsPrimary.onclick = () => dismissFsPrompt();
+}
+
+fsSecondary.addEventListener("click", () => dismissFsPrompt());
 
 function syncFullscreenPrompt() {
   const needsPrompt =
     isCoarsePointer() &&
     isLandscape() &&
     !isFullscreenActive() &&
-    !isStandaloneDisplay();
+    !isStandaloneDisplay() &&
+    !wasFsDismissed();
+  if (needsPrompt) configureFsPrompt();
   fsPrompt.hidden = !needsPrompt;
   document.body.classList.toggle("is-fullscreen", isFullscreenActive());
+  document.body.classList.toggle("is-standalone", isStandaloneDisplay());
   layoutViewport();
 }
-
-fsPrompt.addEventListener("pointerdown", (event) => {
-  if (event.pointerType === "mouse" && event.button !== 0) return;
-  event.preventDefault();
-  event.stopPropagation();
-  void requestAppFullscreen().then(() => syncFullscreenPrompt());
-});
-
-/** First gesture in landscape also tries fullscreen (covers controls/cam taps). */
-function maybeEnterFullscreenFromGesture() {
-  if (
-    !isCoarsePointer() ||
-    !isLandscape() ||
-    isFullscreenActive() ||
-    isStandaloneDisplay()
-  ) {
-    return;
-  }
-  void requestAppFullscreen().then(() => syncFullscreenPrompt());
-}
-
-window.addEventListener(
-  "pointerdown",
-  () => {
-    maybeEnterFullscreenFromGesture();
-  },
-  { capture: true, passive: true },
-);
 
 window.addEventListener("orientationchange", () => {
   window.setTimeout(() => {
