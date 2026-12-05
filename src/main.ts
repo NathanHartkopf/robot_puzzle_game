@@ -6,7 +6,7 @@ const LIVE_CAM_URL =
 const DRIVE_URL =
   (import.meta.env.VITE_ROBOT_DRIVE_URL as string | undefined)?.trim() ?? "";
 
-const DRIVE_HZ = 12; // keep ahead of 200ms motor failsafe
+const DRIVE_HZ = 15; // UI poll rate; actual posts chain as soon as each fetch settles
 const DRIVE_SPEED = 0.55;
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
@@ -185,15 +185,35 @@ function currentCommand(): { left: number; right: number } {
   return { left, right };
 }
 
-let lastSent = { left: NaN, right: NaN };
+let desired = { left: 0, right: 0 };
+let lastPosted = { left: NaN, right: NaN };
 let driveOk = false;
 let inFlight = false;
 
-async function postDrive(left: number, right: number) {
+function isMoving(cmd: { left: number; right: number }) {
+  return Math.abs(cmd.left) > 1e-3 || Math.abs(cmd.right) > 1e-3;
+}
+
+/**
+ * Post the latest stick command. While a fetch is in flight we only update
+ * `desired` — previously we dropped ticks (inFlight guard), so public-tunnel
+ * RTT > failsafe made motors pulse on/off. On settle we immediately post again
+ * if still moving or the stick changed.
+ */
+async function pumpDrive() {
   if (!DRIVE_URL || inFlight) return;
+
+  const cmd = desired;
+  const moving = isMoving(cmd);
+  const changed =
+    cmd.left !== lastPosted.left || cmd.right !== lastPosted.right;
+  if (!moving && !changed) return;
+  if (!moving && lastPosted.left === 0 && lastPosted.right === 0) return;
+
   inFlight = true;
+  lastPosted = { left: cmd.left, right: cmd.right };
   try {
-    const body = `V1 ${left.toFixed(3)} ${right.toFixed(3)}\n`;
+    const body = `V1 ${cmd.left.toFixed(3)} ${cmd.right.toFixed(3)}\n`;
     const res = await fetch(DRIVE_URL, {
       method: "POST",
       body,
@@ -203,29 +223,28 @@ async function postDrive(left: number, right: number) {
     });
     driveOk = res.ok;
     statusHud.textContent = driveOk
-      ? `Drive L ${left.toFixed(2)}  R ${right.toFixed(2)}`
+      ? `Drive L ${cmd.left.toFixed(2)}  R ${cmd.right.toFixed(2)}`
       : `Drive error ${res.status}`;
     statusHud.classList.toggle("is-error", !driveOk);
-  } catch (err) {
+  } catch {
     driveOk = false;
     statusHud.textContent = "Drive offline";
     statusHud.classList.add("is-error");
   } finally {
     inFlight = false;
+    const needAgain =
+      isMoving(desired) ||
+      desired.left !== lastPosted.left ||
+      desired.right !== lastPosted.right;
+    if (needAgain) {
+      void pumpDrive();
+    }
   }
 }
 
 function tickDrive() {
-  const cmd = currentCommand();
-  const moving = Math.abs(cmd.left) > 1e-3 || Math.abs(cmd.right) > 1e-3;
-  const changed =
-    cmd.left !== lastSent.left || cmd.right !== lastSent.right;
-  if (!DRIVE_URL) return;
-  // Always refresh while moving (failsafe); send stop once when released.
-  if (moving || changed) {
-    lastSent = cmd;
-    void postDrive(cmd.left, cmd.right);
-  }
+  desired = currentCommand();
+  void pumpDrive();
 }
 
 setInterval(tickDrive, 1000 / DRIVE_HZ);
@@ -240,6 +259,9 @@ function layout() {
   const availH = Math.max(160, window.innerHeight - top - bottom);
   videoShell.style.width = `${availW}px`;
   videoShell.style.height = `${availH}px`;
+  // Used by portrait feed counter-rotation (swapped box after rotate(-90deg)).
+  videoShell.style.setProperty("--video-w", `${availW}px`);
+  videoShell.style.setProperty("--video-h", `${availH}px`);
 }
 
 window.addEventListener("resize", layout);
