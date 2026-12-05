@@ -69,6 +69,22 @@ body,
   background: #050608;
 }
 
+/* Camera mounts landscape; in portrait the feed reads 90° CW vs the D-pad.
+   Counter-rotate so robot-forward matches screen-up / Forward button.
+   Box is swapped so after -90° it matches the shell; cover fills width. */
+body.is-portrait .live-feed {
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  width: var(--video-h, 100%);
+  height: var(--video-w, 100%);
+  max-width: none;
+  max-height: none;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  object-fit: cover;
+  object-position: center;
+}
+
 .status-hud {
   position: fixed;
   top: max(12px, env(safe-area-inset-top, 0px));

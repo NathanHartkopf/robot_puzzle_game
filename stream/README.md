@@ -54,15 +54,20 @@ Stop with Ctrl+C. Check your channel on Twitch — it should go live within a fe
 
 ## ESP32 (Seeed XIAO ESP32S3 Sense)
 
-1. Add `WIFI_SSID` / `WIFI_PASSWORD` to `stream/.env` (same LAN as this Mac).
-2. Plug in the Sense over USB (`/dev/cu.usbmodem*` — override with `ESP32_PORT` if needed).
-3. Flash:
+1. Add `WIFI_SSID` / `WIFI_PASSWORD` / `OTA_PASSWORD` to `stream/.env` (same LAN as this Mac).
+2. First-time (or recovery): plug in the Sense over USB and flash.
+3. Later updates: Wi‑Fi OTA (no USB).
 
 ```bash
-./stream/flash-esp32.sh
+./stream/flash-esp32.sh          # USB if Espressif port present, else OTA
+./stream/flash-esp32.sh --ota    # ArduinoOTA :3232, falls back to HTTP /ota
+./stream/flash-esp32.sh --http-ota
+./stream/flash-esp32.sh --usb    # force USB
 ```
 
-That compiles the sketch in `stream/esp32_cam/`, uploads it, waits for WiFi, and writes `ESP32_STREAM_URL`.
+Compiles `stream/esp32_cam/`, uploads, and on USB also writes `ESP32_STREAM_URL`.
+
+**OTA notes:** hostname `robot-sense` (override `OTA_HOSTNAME`), password from `OTA_PASSWORD`. HTTP update is `POST http://<esp-ip>:82/ota` with header `X-OTA-Password` and raw `.bin` body. Keep `/ota` off the public nginx proxy.
 
 4. Push camera → Twitch:
 
@@ -75,11 +80,13 @@ Camera serves MJPEG at `http://<esp-ip>:81/stream`.
 Drive the robot motors via the camera board (UART bridge to ITEAD):
 
 ```bash
-curl -X POST "http://<esp-ip>:81/drive" -d 'V1 0.3 0.3'
+curl -X POST "http://<esp-ip>:82/drive" -d 'V1 0.3 0.3'
 # or JSON:
-curl -X POST "http://<esp-ip>:81/drive" -H 'Content-Type: application/json' \
+curl -X POST "http://<esp-ip>:82/drive" -H 'Content-Type: application/json' \
   -d '{"left":0.3,"right":-0.3}'
 ```
+
+Camera MJPEG stays on `:81`; drive / status / OTA are on `:82`.
 
 ## Motor controller (Arduino Pro Micro + 2× DRV8833)
 

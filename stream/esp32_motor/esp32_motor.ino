@@ -7,7 +7,8 @@
 #include <math.h>
 #include "motor_pins.h"
 
-static const uint32_t FAILSAFE_MS = 200;
+// Public tunnel RTT can exceed 200ms; keep stop-on-loss but allow a slower refresh.
+static const uint32_t FAILSAFE_MS = 500;
 
 static float cmd_left = 0.0f;
 static float cmd_right = 0.0f;
@@ -17,11 +18,12 @@ static bool motors_enabled = false;
 static char line_buf[64];
 static size_t line_len = 0;
 
+// Channel index = M command index (matches calibration order).
 enum Channel {
-  CH_FL = 0,
-  CH_RL = 1,
-  CH_FR = 2,
-  CH_RR = 3,
+  CH_FL = 0,  // M0 pins 5/3
+  CH_FR = 1,  // M1 pins 9/6
+  CH_RR = 2,  // M2 pins 4/10
+  CH_RL = 3,  // M3 pins 7/8
   CH_COUNT = 4
 };
 
@@ -32,9 +34,9 @@ struct MotorPins {
 
 static const MotorPins motors[CH_COUNT] = {
     {PIN_FL_IN1, PIN_FL_IN2},
-    {PIN_RL_IN1, PIN_RL_IN2},
     {PIN_FR_IN1, PIN_FR_IN2},
     {PIN_RR_IN1, PIN_RR_IN2},
+    {PIN_RL_IN1, PIN_RL_IN2},
 };
 
 static float clampf(float v, float lo, float hi) {
@@ -43,8 +45,27 @@ static float clampf(float v, float lo, float hi) {
   return v;
 }
 
+/** Pro Micro PWM-capable pins among our motor map. 4/7/8 are digital-only. */
+static bool pin_supports_pwm(uint8_t pin) {
+  switch (pin) {
+    case 3:
+    case 5:
+    case 6:
+    case 9:
+    case 10:
+      return true;
+    default:
+      return false;
+  }
+}
+
 static void write_motor_pin(uint8_t pin, int duty) {
-  // analogWrite on non-PWM pins (e.g. 4) becomes digital on AVR
+  // analogWrite on non-PWM AVR pins is thresholded (~128) → motors look "dead"
+  // at modest speeds. Bang-bang full on/off for digital-only pins instead.
+  if (!pin_supports_pwm(pin)) {
+    digitalWrite(pin, duty > 0 ? HIGH : LOW);
+    return;
+  }
   analogWrite(pin, duty);
 }
 
@@ -69,8 +90,12 @@ static void set_channel(Channel ch, float speed) {
 static void apply_drive(float left, float right) {
   cmd_left = clampf(left, -1.0f, 1.0f);
   cmd_right = clampf(right, -1.0f, 1.0f);
-  set_channel(CH_FL, cmd_left);
-  set_channel(CH_RL, cmd_left);
+  // Skid-steer from on-robot M0..3 calibration (+speed = CW at each corner).
+  // Opposite sides are mirrored: CW on the left is forward, CW on the right is
+  // backward, so +/+ spun in place (Forward felt like turn; Right felt like FW).
+  // Invert left so V1 +/+ translates forward.
+  set_channel(CH_FL, -cmd_left);
+  set_channel(CH_RL, -cmd_left);
   set_channel(CH_FR, cmd_right);
   set_channel(CH_RR, cmd_right);
   last_cmd_ms = millis();
@@ -108,7 +133,7 @@ static bool parse_v1(const char *line, float *left, float *right) {
   return true;
 }
 
-/** Bench: "M <0-3> <speed>" drives one channel only (0=FL 3/5, 1=RL 6/9, 2=FR 10/4, 3=RR 7/8). */
+/** Bench: "M <0-3> <speed>" — 0=FL 5/3, 1=FR 9/6, 2=RR 4/10, 3=RL 7/8. */
 static bool parse_m(const char *line, int *ch, float *speed) {
   while (*line == ' ' || *line == '\t') line++;
   if (line[0] != 'M' && line[0] != 'm') return false;

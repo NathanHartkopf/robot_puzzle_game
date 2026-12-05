@@ -7,13 +7,26 @@
  *   GET  /        single JPEG snapshot
  *   GET  /status  JSON status (incl. last drive command)
  *   POST /drive   body "V1 <l> <r>" or {"left":..,"right":..}
+ *   POST /ota     raw firmware.bin + header X-OTA-Password (LAN only)
+ * Also: ArduinoOTA on UDP/TCP 3232 (hostname OTA_HOSTNAME).
  */
 #include "esp_camera.h"
 #include <WiFi.h>
+#include <ArduinoOTA.h>
+#include <Update.h>
 #include "esp_http_server.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "camera_pins.h"
 #include "motor_link.h"
 #include "wifi_secrets.h"
+
+#ifndef OTA_HOSTNAME
+#define OTA_HOSTNAME "robot-sense"
+#endif
+#ifndef OTA_PASSWORD
+#error "OTA_PASSWORD missing — regenerate wifi_secrets.h via flash-esp32.sh"
+#endif
 
 // SVGA on PSRAM; JPEG quality number higher = smaller frames / steadier WiFi.
 static framesize_t FRAME_SIZE = FRAMESIZE_SVGA;  // 800x600
@@ -152,10 +165,12 @@ static esp_err_t stream_handler(httpd_req_t *req) {
 
     esp_camera_fb_return(fb);
 
-    // Pace to TARGET_FRAME_MS so WiFi/httpd are not flooded.
+    // Yield so the drive httpd task on the other core can run.
     uint32_t elapsed = millis() - t0;
     if (elapsed < TARGET_FRAME_MS) {
-      delay(TARGET_FRAME_MS - elapsed);
+      vTaskDelay(pdMS_TO_TICKS(TARGET_FRAME_MS - elapsed));
+    } else {
+      vTaskDelay(1);
     }
   }
 
@@ -177,18 +192,105 @@ static esp_err_t capture_handler(httpd_req_t *req) {
   return res;
 }
 
+static void stop_http_servers_for_ota() {
+  if (stream_httpd) {
+    httpd_stop(stream_httpd);
+    stream_httpd = NULL;
+  }
+  if (drive_httpd) {
+    httpd_stop(drive_httpd);
+    drive_httpd = NULL;
+  }
+}
+
 static esp_err_t status_handler(httpd_req_t *req) {
-  char json[320];
+  char json[400];
   snprintf(json, sizeof(json),
            "{\"ip\":\"%s\",\"rssi\":%d,\"port\":%u,\"stream\":\"/stream\","
-           "\"motor_uart\":true,\"drive\":{\"ok\":%s,\"left\":%.3f,\"right\":%.3f,"
+           "\"motor_uart\":true,\"ota\":{\"hostname\":\"%s\",\"http\":\"/ota\","
+           "\"arduino_ota\":3232},\"drive\":{\"ok\":%s,\"left\":%.3f,\"right\":%.3f,"
            "\"age_ms\":%lu}}",
-           WiFi.localIP().toString().c_str(), WiFi.RSSI(), HTTP_PORT,
+           WiFi.localIP().toString().c_str(), WiFi.RSSI(), HTTP_PORT, OTA_HOSTNAME,
            last_drive_ok ? "true" : "false", last_left, last_right,
            last_drive_ok ? (unsigned long)(millis() - last_drive_ms) : 0UL);
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
   return httpd_resp_send(req, json, HTTPD_RESP_USE_STRLEN);
+}
+
+/** POST raw .bin with header X-OTA-Password. LAN only — do not proxy publicly. */
+static esp_err_t ota_handler(httpd_req_t *req) {
+  char pwd[64] = {0};
+  if (httpd_req_get_hdr_value_str(req, "X-OTA-Password", pwd, sizeof(pwd)) !=
+          ESP_OK ||
+      strcmp(pwd, OTA_PASSWORD) != 0) {
+    httpd_resp_set_status(req, "401 Unauthorized");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, "{\"ok\":false,\"error\":\"bad password\"}",
+                           HTTPD_RESP_USE_STRLEN);
+  }
+
+  int total = req->content_len;
+  if (total <= 0) {
+    httpd_resp_set_status(req, "400 Bad Request");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, "{\"ok\":false,\"error\":\"empty body\"}",
+                           HTTPD_RESP_USE_STRLEN);
+  }
+
+  Serial.printf("HTTP OTA: %d bytes\n", total);
+  // Free MJPEG workers/RAM; keep this drive server alive until we reply + reboot.
+  if (stream_httpd) {
+    httpd_stop(stream_httpd);
+    stream_httpd = NULL;
+  }
+
+  if (!Update.begin((size_t)total)) {
+    Update.printError(Serial);
+    httpd_resp_set_status(req, "500 Internal Server Error");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, "{\"ok\":false,\"error\":\"Update.begin failed\"}",
+                           HTTPD_RESP_USE_STRLEN);
+  }
+
+  char buf[1436];
+  int remaining = total;
+  while (remaining > 0) {
+    int to_read = remaining > (int)sizeof(buf) ? (int)sizeof(buf) : remaining;
+    int r = httpd_req_recv(req, buf, to_read);
+    if (r == HTTPD_SOCK_ERR_TIMEOUT) {
+      continue;
+    }
+    if (r <= 0) {
+      Update.abort();
+      httpd_resp_send_408(req);
+      return ESP_FAIL;
+    }
+    if (Update.write((uint8_t *)buf, r) != (size_t)r) {
+      Update.printError(Serial);
+      Update.abort();
+      httpd_resp_set_status(req, "500 Internal Server Error");
+      httpd_resp_set_type(req, "application/json");
+      return httpd_resp_send(req, "{\"ok\":false,\"error\":\"write failed\"}",
+                             HTTPD_RESP_USE_STRLEN);
+    }
+    remaining -= r;
+  }
+
+  if (!Update.end(true)) {
+    Update.printError(Serial);
+    httpd_resp_set_status(req, "500 Internal Server Error");
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_send(req, "{\"ok\":false,\"error\":\"Update.end failed\"}",
+                           HTTPD_RESP_USE_STRLEN);
+  }
+
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_send(req, "{\"ok\":true,\"rebooting\":true}", HTTPD_RESP_USE_STRLEN);
+  Serial.println("HTTP OTA ok — rebooting");
+  delay(400);
+  ESP.restart();
+  return ESP_OK;
 }
 
 static esp_err_t drive_options_handler(httpd_req_t *req) {
@@ -243,13 +345,17 @@ static esp_err_t drive_handler(httpd_req_t *req) {
 static void start_camera_server() {
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.server_port = HTTP_PORT;
-  config.ctrl_port = HTTP_PORT + 1;
+  // Keep ctrl UDP well away from drive TCP :82 (was HTTP_PORT+1 → 82).
+  config.ctrl_port = 32768;
   config.max_uri_handlers = 8;
-  config.max_open_sockets = 7;
+  config.max_open_sockets = 4;  // leave FDs for the drive server
   config.stack_size = 8192;
   config.lru_purge_enable = true;
   config.recv_wait_timeout = 10;
   config.send_wait_timeout = 10;
+  // APP_CPU: heavy MJPEG send loop stays off the WiFi/drive core.
+  config.core_id = 1;
+  config.task_priority = 4;
 
   httpd_uri_t stream_uri = {
       .uri = "/stream",
@@ -265,7 +371,7 @@ static void start_camera_server() {
   if (httpd_start(&stream_httpd, &config) == ESP_OK) {
     httpd_register_uri_handler(stream_httpd, &stream_uri);
     httpd_register_uri_handler(stream_httpd, &capture_uri);
-    Serial.printf("Camera HTTP on port %u (/stream)\n", HTTP_PORT);
+    Serial.printf("Camera HTTP on port %u (/stream) core=1\n", HTTP_PORT);
   } else {
     Serial.println("Failed to start camera HTTP server");
   }
@@ -274,13 +380,16 @@ static void start_camera_server() {
 static void start_drive_server() {
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.server_port = DRIVE_HTTP_PORT;
-  config.ctrl_port = DRIVE_HTTP_PORT + 1;
-  config.max_uri_handlers = 8;
+  config.ctrl_port = 32769;
+  config.max_uri_handlers = 10;
   config.max_open_sockets = 4;
-  config.stack_size = 6144;
+  config.stack_size = 8192;  // OTA write path needs a bit more stack
   config.lru_purge_enable = true;
   config.recv_wait_timeout = 5;
   config.send_wait_timeout = 5;
+  // PRO_CPU: keep /drive responsive even when MJPEG saturates core 1.
+  config.core_id = 0;
+  config.task_priority = 6;
 
   httpd_uri_t status_uri = {
       .uri = "/status",
@@ -297,15 +406,45 @@ static void start_drive_server() {
       .method = HTTP_OPTIONS,
       .handler = drive_options_handler,
       .user_ctx = NULL};
+  httpd_uri_t ota_uri = {.uri = "/ota",
+                         .method = HTTP_POST,
+                         .handler = ota_handler,
+                         .user_ctx = NULL};
 
   if (httpd_start(&drive_httpd, &config) == ESP_OK) {
     httpd_register_uri_handler(drive_httpd, &status_uri);
     httpd_register_uri_handler(drive_httpd, &drive_uri);
     httpd_register_uri_handler(drive_httpd, &drive_opts_uri);
-    Serial.printf("Drive HTTP on port %u (/drive /status)\n", DRIVE_HTTP_PORT);
+    httpd_register_uri_handler(drive_httpd, &ota_uri);
+    Serial.printf("Drive HTTP on port %u (/drive /status /ota) core=0\n",
+                  DRIVE_HTTP_PORT);
   } else {
     Serial.println("Failed to start drive HTTP server");
   }
+}
+
+static void start_arduino_ota() {
+  ArduinoOTA.setHostname(OTA_HOSTNAME);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([]() {
+    Serial.println("ArduinoOTA start — stopping HTTP");
+    stop_http_servers_for_ota();
+  });
+  ArduinoOTA.onEnd([]() { Serial.println("\nArduinoOTA end"); });
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    static unsigned last_pct = 0;
+    unsigned pct = total ? (progress * 100) / total : 0;
+    if (pct != last_pct && pct % 10 == 0) {
+      last_pct = pct;
+      Serial.printf("OTA %u%%\n", pct);
+    }
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    Serial.printf("ArduinoOTA error %u\n", (unsigned)error);
+  });
+  ArduinoOTA.begin();
+  Serial.printf("ArduinoOTA: %s @ %s:3232\n", OTA_HOSTNAME,
+                WiFi.localIP().toString().c_str());
 }
 
 static bool init_camera() {
@@ -404,14 +543,19 @@ void setup() {
 
   start_camera_server();
   start_drive_server();
+  start_arduino_ota();
   Serial.printf("Stream URL: http://%s:%u/stream\n",
                 WiFi.localIP().toString().c_str(), HTTP_PORT);
   Serial.printf("Drive URL:  http://%s:%u/drive\n",
+                WiFi.localIP().toString().c_str(), DRIVE_HTTP_PORT);
+  Serial.printf("OTA HTTP:   http://%s:%u/ota  (header X-OTA-Password)\n",
                 WiFi.localIP().toString().c_str(), DRIVE_HTTP_PORT);
   Serial.println("Drive: POST :82/drive  or USB serial 'V1 <l> <r>'");
 }
 
 void loop() {
+  ArduinoOTA.handle();
+
   while (Serial.available()) {
     feed_usb_char((char)Serial.read());
   }

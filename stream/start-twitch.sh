@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pull ESP32 MJPEG over HTTP and push H.264/RTMP to Twitch (low-latency).
-# Default source is go2rtc (single ESP pull for Twitch + web). Twitch's own
-# Low latency mode is what cuts ~15–20s CDN delay down to a few seconds.
+# Auto-restarts on ingest drops (Twitch has been EOF'ing the FLV every few minutes).
+# Default source is go2rtc (single ESP pull for Twitch + web).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -36,44 +36,52 @@ fi
 
 TWITCH_INGEST_URL="${TWITCH_INGEST_URL:-rtmp://live.twitch.tv/app}"
 RTMP_URL="${TWITCH_INGEST_URL%/}/${TWITCH_STREAM_KEY}"
-FPS="${STREAM_FPS:-15}"
-VBITRATE="${STREAM_VBITRATE:-2000k}"
-# Half-second VBV; smaller = less encoder delay (Twitch still adds CDN/player buffer).
-BUFSIZE="${STREAM_BUFSIZE:-1000k}"
+# ESP/go2rtc is delivering ~9–12 fps at SVGA; match that instead of inventing 15fps dups.
+FPS="${STREAM_FPS:-10}"
+VBITRATE="${STREAM_VBITRATE:-1800k}"
+# Twitch-friendly ~2s VBV
+BUFSIZE="${STREAM_BUFSIZE:-3600k}"
+GOP=$((FPS * 2)) # 2s keyframes
 
 if ! command -v ffmpeg >/dev/null 2>&1; then
   echo "ffmpeg not found. Install with: brew install ffmpeg" >&2
   exit 1
 fi
 
-GOP=$FPS   # 1s keyframes — required-friendly for Twitch low-latency mode
+STOP=0
+trap 'STOP=1' INT TERM
 
 echo "Streaming ${SOURCE_URL} → Twitch (CFR ${FPS} fps, ${VBITRATE}, GOP ${GOP})…"
 echo "Tip: Creator Dashboard → Settings → Stream → Latency = Low latency"
-echo "Ctrl+C to stop."
+echo "Auto-restart on ingest drop. Ctrl+C to stop."
 
-# -nostats keeps Cursor from killing the job when stderr progress exceeds 1MB.
-exec ffmpeg -hide_banner -loglevel error -nostats \
-  -fflags +genpts+discardcorrupt+nobuffer \
-  -flags low_delay \
-  -avioflags direct \
-  -probesize 32 \
-  -analyzeduration 0 \
-  -use_wallclock_as_timestamps 1 \
-  -f mjpeg -framerate "${FPS}" \
-  -i "${SOURCE_URL}" \
-  -f lavfi -i "anullsrc=channel_layout=stereo:sample_rate=44100" \
-  -filter:v "fps=${FPS},format=yuv420p" \
-  -c:v libx264 -preset ultrafast -tune zerolatency \
-  -profile:v baseline -level 3.1 \
-  -x264-params "nal-hrd=cbr:force-cfr=1:sliced-threads=1:sync-lookahead=0:rc-lookahead=0:bframes=0" \
-  -g "${GOP}" -keyint_min "${GOP}" -sc_threshold 0 \
-  -b:v "${VBITRATE}" -maxrate "${VBITRATE}" -bufsize "${BUFSIZE}" \
-  -fps_mode cfr \
-  -c:a aac -b:a 96k -ar 44100 -ac 2 \
-  -af "aresample=async=1:first_pts=0" \
-  -shortest \
-  -flush_packets 1 \
-  -muxdelay 0 -muxpreload 0 \
-  -flvflags no_duration_filesize \
-  -f flv "${RTMP_URL}"
+while [[ "$STOP" -eq 0 ]]; do
+  # -nostats: Cursor kills jobs when stderr progress exceeds 1MB.
+  set +e
+  ffmpeg -hide_banner -loglevel error -nostats \
+    -fflags +genpts+discardcorrupt+nobuffer \
+    -flags low_delay \
+    -use_wallclock_as_timestamps 1 \
+    -f mjpeg -framerate "${FPS}" \
+    -i "${SOURCE_URL}" \
+    -f lavfi -i "anullsrc=channel_layout=stereo:sample_rate=44100" \
+    -filter:v "fps=${FPS},format=yuv420p" \
+    -map 0:v:0 -map 1:a:0 \
+    -c:v libx264 -preset ultrafast -tune zerolatency \
+    -profile:v baseline -level 3.1 \
+    -x264-params "bframes=0:rc-lookahead=0:sync-lookahead=0" \
+    -g "${GOP}" -keyint_min "${GOP}" -sc_threshold 0 \
+    -b:v "${VBITRATE}" -maxrate "${VBITRATE}" -minrate "${VBITRATE}" -bufsize "${BUFSIZE}" \
+    -fps_mode cfr \
+    -c:a aac -b:a 96k -ar 44100 -ac 2 \
+    -flush_packets 1 \
+    -flvflags no_duration_filesize \
+    -f flv "${RTMP_URL}"
+  rc=$?
+  set -e
+  if [[ "$STOP" -ne 0 ]]; then
+    exit "$rc"
+  fi
+  echo "Twitch ffmpeg exited (rc=${rc}) at $(date '+%H:%M:%S') — restarting in 3s…" >&2
+  sleep 3
+done
