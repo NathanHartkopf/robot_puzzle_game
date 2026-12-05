@@ -20,8 +20,11 @@ static framesize_t FRAME_SIZE = FRAMESIZE_SVGA;  // 800x600
 static const int JPEG_QUALITY = 14;              // higher = smaller files
 static const uint32_t TARGET_FRAME_MS = 66;       // ~15 fps
 static const uint16_t HTTP_PORT = 81;
+/** Separate server so /drive stays responsive while MJPEG clients hold /stream. */
+static const uint16_t DRIVE_HTTP_PORT = 82;
 
 httpd_handle_t stream_httpd = NULL;
+httpd_handle_t drive_httpd = NULL;
 
 static float last_left = 0.0f;
 static float last_right = 0.0f;
@@ -241,7 +244,8 @@ static void start_camera_server() {
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.server_port = HTTP_PORT;
   config.ctrl_port = HTTP_PORT + 1;
-  config.max_uri_handlers = 12;
+  config.max_uri_handlers = 8;
+  config.max_open_sockets = 7;
   config.stack_size = 8192;
   config.lru_purge_enable = true;
   config.recv_wait_timeout = 10;
@@ -257,6 +261,27 @@ static void start_camera_server() {
       .method = HTTP_GET,
       .handler = capture_handler,
       .user_ctx = NULL};
+
+  if (httpd_start(&stream_httpd, &config) == ESP_OK) {
+    httpd_register_uri_handler(stream_httpd, &stream_uri);
+    httpd_register_uri_handler(stream_httpd, &capture_uri);
+    Serial.printf("Camera HTTP on port %u (/stream)\n", HTTP_PORT);
+  } else {
+    Serial.println("Failed to start camera HTTP server");
+  }
+}
+
+static void start_drive_server() {
+  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+  config.server_port = DRIVE_HTTP_PORT;
+  config.ctrl_port = DRIVE_HTTP_PORT + 1;
+  config.max_uri_handlers = 8;
+  config.max_open_sockets = 4;
+  config.stack_size = 6144;
+  config.lru_purge_enable = true;
+  config.recv_wait_timeout = 5;
+  config.send_wait_timeout = 5;
+
   httpd_uri_t status_uri = {
       .uri = "/status",
       .method = HTTP_GET,
@@ -273,15 +298,13 @@ static void start_camera_server() {
       .handler = drive_options_handler,
       .user_ctx = NULL};
 
-  if (httpd_start(&stream_httpd, &config) == ESP_OK) {
-    httpd_register_uri_handler(stream_httpd, &stream_uri);
-    httpd_register_uri_handler(stream_httpd, &capture_uri);
-    httpd_register_uri_handler(stream_httpd, &status_uri);
-    httpd_register_uri_handler(stream_httpd, &drive_uri);
-    httpd_register_uri_handler(stream_httpd, &drive_opts_uri);
-    Serial.printf("HTTP server on port %u\n", HTTP_PORT);
+  if (httpd_start(&drive_httpd, &config) == ESP_OK) {
+    httpd_register_uri_handler(drive_httpd, &status_uri);
+    httpd_register_uri_handler(drive_httpd, &drive_uri);
+    httpd_register_uri_handler(drive_httpd, &drive_opts_uri);
+    Serial.printf("Drive HTTP on port %u (/drive /status)\n", DRIVE_HTTP_PORT);
   } else {
-    Serial.println("Failed to start HTTP server");
+    Serial.println("Failed to start drive HTTP server");
   }
 }
 
@@ -380,9 +403,12 @@ void setup() {
   Serial.println(WiFi.localIP());
 
   start_camera_server();
+  start_drive_server();
   Serial.printf("Stream URL: http://%s:%u/stream\n",
                 WiFi.localIP().toString().c_str(), HTTP_PORT);
-  Serial.println("Drive: POST /drive  or USB serial 'V1 <l> <r>'");
+  Serial.printf("Drive URL:  http://%s:%u/drive\n",
+                WiFi.localIP().toString().c_str(), DRIVE_HTTP_PORT);
+  Serial.println("Drive: POST :82/drive  or USB serial 'V1 <l> <r>'");
 }
 
 void loop() {
