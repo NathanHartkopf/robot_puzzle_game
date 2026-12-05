@@ -8,7 +8,8 @@ from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-UPSTREAM = os.environ.get("DRIVE_UPSTREAM", "http://192.168.4.44:81").rstrip("/")
+# Prefer Sense drive server (:82) so MJPEG on :81 cannot stall motor commands.
+UPSTREAM = os.environ.get("DRIVE_UPSTREAM", "http://192.168.4.44:82").rstrip("/")
 LISTEN_HOST = os.environ.get("DRIVE_PROXY_HOST", "0.0.0.0")
 LISTEN_PORT = int(os.environ.get("DRIVE_PROXY_PORT", "8091"))
 ALLOWED_PATHS = {"/drive", "/status"}

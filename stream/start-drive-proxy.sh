@@ -14,18 +14,18 @@ if [[ -f "$ENV_FILE" ]]; then
   set +a
 fi
 
-if [[ -n "${ESP32_STREAM_URL:-}" ]]; then
+if [[ -z "${DRIVE_UPSTREAM:-}" && -n "${ESP32_STREAM_URL:-}" ]]; then
   DRIVE_UPSTREAM="$(python3 - <<'PY'
 import os
 from urllib.parse import urlsplit
 u = urlsplit(os.environ["ESP32_STREAM_URL"])
-print(f"{u.scheme}://{u.hostname}:{u.port or 81}")
+# Dedicated drive HTTP port (see esp32_cam.ino DRIVE_HTTP_PORT)
+print(f"{u.scheme}://{u.hostname}:82")
 PY
 )"
-  export DRIVE_UPSTREAM
 fi
 
-export DRIVE_UPSTREAM="${DRIVE_UPSTREAM:-http://192.168.4.44:81}"
+export DRIVE_UPSTREAM="${DRIVE_UPSTREAM:-http://192.168.4.44:82}"
 export DRIVE_PROXY_HOST="${DRIVE_PROXY_HOST:-0.0.0.0}"
 export DRIVE_PROXY_PORT="$PORT"
 
