@@ -153,9 +153,10 @@ Leave running on the Mac: `start-go2rtc.sh` and `start-twitch.sh`. The Cloudflar
 ## Pipeline
 
 ```
-Browser/curl → POST /drive → ESP32-S3 Sense ──UART──► Pro Micro → 2× DRV8833
-                              │
-                              └─ MJPEG /stream → go2rtc (Mac)
-                                                  ├─ HTTPS MJPEG → Vercel app (cam 4)
-                                                  └─ FFmpeg → Twitch RTMP
+Browser (Vercel) ──HTTPS──► robot-cam.nathanh.app
+                              ├─ /api/stream… → Mac go2rtc → Sense /stream
+                              └─ /robot/drive  → Mac :8091 proxy → Sense /drive → UART → Pro Micro
 ```
+
+Public drive URL: `https://robot-cam.nathanh.app/robot/drive`  
+Keep running on the Mac: `./stream/start-drive-proxy.sh` (and go2rtc for the cam).

@@ -5,10 +5,15 @@ Browser UI: live Sense MJPEG + on-screen / keyboard drive controls. Commands go 
 ## Controls
 
 - **Forward / Backward / Rotate** — on-screen pad or `W` `A` `S` `D` / arrows
-- Live camera: `VITE_LIVE_CAM_URL`
-- Motors: `VITE_ROBOT_DRIVE_URL` (e.g. `http://192.168.4.44:81/drive`)
+- Live camera: `VITE_LIVE_CAM_URL` (e.g. `https://robot-cam.nathanh.app/api/stream.mjpeg?src=…`)
+- Motors: `VITE_ROBOT_DRIVE_URL` → **`https://robot-cam.nathanh.app/robot/drive`**
 
-The page must be able to reach the Sense on the LAN (or a tunnel). CORS is open on the Sense firmware.
+On the Mac, leave running:
+
+```bash
+./stream/start-drive-proxy.sh   # nginx → Tailscale Mac:8091 → Sense
+./stream/start-go2rtc.sh        # camera fan-out
+```
 
 ## Develop
 
