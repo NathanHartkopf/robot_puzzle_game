@@ -1,0 +1,23 @@
+# go2rtc — single pull from ESP32, fan-out to Twitch + public Funnel viewers.
+# Stream name includes a secret token (see LIVE_CAM_TOKEN in .env).
+
+api:
+  listen: ":1984"
+  origin: "*"
+
+rtsp:
+  listen: ":8554"
+
+# WebRTC kept for LAN; Funnel viewers use MJPEG/MSE over HTTPS (TCP).
+webrtc:
+  listen: ":8555/tcp"
+
+ffmpeg:
+  bin: ffmpeg
+  # Low-latency H264 for MSE / WebRTC consumers
+  h264: "-codec:v libx264 -g:v 30 -keyint_min:v 30 -sc_threshold:v 0 -preset:v ultrafast -tune:v zerolatency -profile:v baseline -bf:v 0 -an"
+
+streams:
+  # Placeholder — start-go2rtc.sh rewrites this from .env
+  robot:
+    - ffmpeg:http://192.168.4.44:81/stream#video=h264#raw=-fflags nobuffer -flags low_delay -use_wallclock_as_timestamps 1 -f mjpeg -framerate 15
