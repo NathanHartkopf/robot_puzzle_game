@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proxy Sense /drive+/status on Mac:8091 for nginx (robot-cam.nathanh.app/robot/).
+# Proxy robot Pi /drive+/status on Mac:8091 for nginx (robot-cam.nathanh.app/robot/).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,18 +14,7 @@ if [[ -f "$ENV_FILE" ]]; then
   set +a
 fi
 
-if [[ -z "${DRIVE_UPSTREAM:-}" && -n "${ESP32_STREAM_URL:-}" ]]; then
-  DRIVE_UPSTREAM="$(python3 - <<'PY'
-import os
-from urllib.parse import urlsplit
-u = urlsplit(os.environ["ESP32_STREAM_URL"])
-# Dedicated drive HTTP port (see esp32_cam.ino DRIVE_HTTP_PORT)
-print(f"{u.scheme}://{u.hostname}:82")
-PY
-)"
-fi
-
-export DRIVE_UPSTREAM="${DRIVE_UPSTREAM:-http://192.168.4.44:82}"
+export DRIVE_UPSTREAM="${DRIVE_UPSTREAM:-http://${PI_HOST:-robot-pi.local}:82}"
 export DRIVE_PROXY_HOST="${DRIVE_PROXY_HOST:-0.0.0.0}"
 export DRIVE_PROXY_PORT="$PORT"
 

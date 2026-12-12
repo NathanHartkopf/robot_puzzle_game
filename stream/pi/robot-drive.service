@@ -1,0 +1,16 @@
+[Unit]
+Description=Robot drive HTTP :82 -> UART Pro Micro
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/robot/robot_drive.py
+Restart=always
+RestartSec=1
+# :82 is privileged
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+User=robot
+Group=dialout
+
+[Install]
+WantedBy=multi-user.target

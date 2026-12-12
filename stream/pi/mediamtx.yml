@@ -1,0 +1,35 @@
+# mediamtx on the Pi Zero 2 W: Arducam IMX290 → hardware H.264 → RTSP / WebRTC
+logLevel: warn
+
+# Prefer UDP on LAN (lower latency than TCP). TCP still available as fallback.
+rtsp: yes
+rtspAddress: :8554
+rtspTransports: [udp, tcp]
+rtmp: no
+hls: no
+# WebRTC: typically ~100–300 ms glass-to-glass on LAN (best low-latency preview).
+webrtc: yes
+webrtcAddress: :8889
+webrtcEncryption: no
+webrtcAllowOrigins: ["*"]
+srt: no
+api: no
+# Smaller write queue = less buffered frames before send.
+writeQueueSize: 512
+
+paths:
+  cam:
+    source: rpiCamera
+    rpiCameraWidth: 1920
+    rpiCameraHeight: 1080
+    rpiCameraFPS: 30
+    # Higher bitrate + main profile = fewer blocks before the web MJPEG re-encode.
+    rpiCameraBitrate: 8000000
+    # 1 s keyframes — still low-latency; very short GOPs look blocky at a given bitrate.
+    rpiCameraIDRPeriod: 30
+    rpiCameraH264Profile: main
+    # Faster ISP: less denoise / short exposure bias toward lower lag.
+    rpiCameraDenoise: cdn_off
+    rpiCameraExposure: short
+    rpiCameraVFlip: true
+    rpiCameraHFlip: false

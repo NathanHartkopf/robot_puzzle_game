@@ -1,6 +1,6 @@
 # Robot Puzzle — live drive
 
-Browser UI: live Sense MJPEG + on-screen / keyboard drive controls. Commands go to the Sense `POST /drive` bridge → UART → Pro Micro → DRV8833s.
+Browser UI: live robot cam (Pi Zero 2 W + Arducam IMX290) + on-screen / keyboard drive controls. Commands go to the Pi `POST /drive` server → UART → Pro Micro → DRV8833s.
 
 ## Controls
 
@@ -11,7 +11,7 @@ Browser UI: live Sense MJPEG + on-screen / keyboard drive controls. Commands go 
 On the Mac, leave running:
 
 ```bash
-./stream/start-drive-proxy.sh   # nginx → Tailscale Mac:8091 → Sense
+./stream/start-drive-proxy.sh   # nginx → Tailscale Mac:8091 → Pi :82
 ./stream/start-go2rtc.sh        # camera fan-out
 ```
 
