@@ -3,3 +3,5 @@ esp32_cam/wifi_secrets.h
 esp32_cam/build/
 bin/go2rtc
 go2rtc.runtime.yaml
+.cache/
+__pycache__/

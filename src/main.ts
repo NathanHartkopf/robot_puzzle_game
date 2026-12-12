@@ -2,7 +2,7 @@ import "./style.css";
 
 const LIVE_CAM_URL =
   (import.meta.env.VITE_LIVE_CAM_URL as string | undefined)?.trim() ?? "";
-/** Sense POST /drive endpoint, e.g. http://192.168.4.44:81/drive */
+/** Robot POST /drive endpoint (public proxy → Pi :82), e.g. https://robot-cam.nathanh.app/robot/drive */
 const DRIVE_URL =
   (import.meta.env.VITE_ROBOT_DRIVE_URL as string | undefined)?.trim() ?? "";
 
@@ -283,5 +283,5 @@ if (LIVE_CAM_URL) {
 }
 
 if (!DRIVE_URL) {
-  console.warn("Set VITE_ROBOT_DRIVE_URL to the Sense /drive endpoint");
+  console.warn("Set VITE_ROBOT_DRIVE_URL to the robot /drive endpoint");
 }

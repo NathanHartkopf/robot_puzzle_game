@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LAN reverse proxy: public nginx → Mac:8091 → Sense :81 (/drive, /status, OPTIONS)."""
+"""LAN reverse proxy: public nginx → Mac:8091 → robot Pi :82 (/drive, /status, OPTIONS)."""
 from __future__ import annotations
 
 import os
@@ -8,8 +8,7 @@ from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-# Prefer Sense drive server (:82) so MJPEG on :81 cannot stall motor commands.
-UPSTREAM = os.environ.get("DRIVE_UPSTREAM", "http://192.168.4.44:82").rstrip("/")
+UPSTREAM = os.environ.get("DRIVE_UPSTREAM", "http://robot-pi.local:82").rstrip("/")
 LISTEN_HOST = os.environ.get("DRIVE_PROXY_HOST", "0.0.0.0")
 LISTEN_PORT = int(os.environ.get("DRIVE_PROXY_PORT", "8091"))
 ALLOWED_PATHS = {"/drive", "/status"}

@@ -1,0 +1,14 @@
+[Unit]
+Description=mediamtx RTSP (rpiCamera H.264)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/robot/mediamtx /opt/robot/mediamtx.yml
+Restart=always
+RestartSec=2
+User=robot
+Group=video
+
+[Install]
+WantedBy=multi-user.target
