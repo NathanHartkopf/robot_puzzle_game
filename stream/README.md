@@ -1,4 +1,4 @@
-# Robot Pi → Mac → Twitch / web relay
+# Enigmachina — Pi → Mac → Twitch / web relay
 
 Raspberry Pi Zero 2 W + Arducam IMX290 (CSI ribbon) on the robot:
 
@@ -10,11 +10,13 @@ The Mac runs go2rtc (one Pi pull, fan-out to Twitch + public MJPEG) and the publ
 ## Pipeline
 
 ```
-Browser (Vercel) ──HTTPS──► robot-cam.nathanh.app
+Browser (Vercel) ──HTTPS──► robot-cam.nathanh.app   # planned: cam.enigmachina.app (infra/)
                               ├─ /api/stream… → Mac go2rtc (H.264 → MJPEG) → Pi RTSP :8554/cam
                               └─ /robot/drive  → Mac :8091 proxy → Pi :82 /drive → UART → Pro Micro
 Mac go2rtc RTSP ──► start-twitch.sh (H.264 copy, no re-encode) ──► Twitch RTMP
 ```
+
+Public edge today shares **nathanh.app**. Cutover target is a dedicated DigitalOcean micro VPC — see [`../infra/README.md`](../infra/README.md).
 
 ## Prerequisites (Mac)
 
@@ -87,7 +89,7 @@ This tailnet is **Headscale** (`ts.nathanh.app`), so Tailscale Funnel does not a
 - Cam: `https://robot-cam.nathanh.app/api/stream.mjpeg?src=robot_<LIVE_CAM_TOKEN>` → nginx → Mac go2rtc (`100.64.0.1:1984`)
 - Drive: `https://robot-cam.nathanh.app/robot/drive` → nginx → Mac `:8091`
 
-Set `VITE_LIVE_CAM_URL` / `VITE_ROBOT_DRIVE_URL` to those on Vercel (and in `.env.local`). The stream name includes `LIVE_CAM_TOKEN` so it isn't guessable.
+Set `NEXT_PUBLIC_LIVE_CAM_URL` / `NEXT_PUBLIC_ROBOT_DRIVE_URL` to those on Vercel (and in `.env.local`). The stream name includes `LIVE_CAM_TOKEN` so it isn't guessable.
 
 ## Drive API (Pi :82)
 

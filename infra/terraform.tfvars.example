@@ -1,0 +1,26 @@
+# Copy to terraform.tfvars (gitignored) before plan/apply.
+# Prefer: export DIGITALOCEAN_TOKEN=dop_v1_...
+
+project_name = "enigmachina"
+region       = "nyc3"
+
+# Dedicated range — keep off home LAN and any existing nathanh.app VPC CIDRs.
+vpc_ip_range = "10.110.0.0/20"
+
+# Micro tier
+droplet_size  = "s-1vcpu-1gb"
+droplet_image = "ubuntu-24-04-x64"
+
+# From: doctl compute ssh-key list
+ssh_key_ids = [
+  # "12345678",
+]
+
+domain       = "enigmachina.app"
+cam_hostname = "cam"
+manage_dns   = false # true only if the zone lives on DigitalOcean DNS
+
+# Optional Headscale/Tailscale join key for cloud-init
+# tailscale_auth_key = "tskey-auth-..."
+
+tags = ["enigmachina", "edge", "micro"]
