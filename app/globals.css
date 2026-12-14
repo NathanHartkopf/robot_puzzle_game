@@ -266,3 +266,8 @@ body.is-portrait .controls button {
   background: rgba(64, 120, 220, 0.88);
   border-color: rgba(140, 180, 255, 0.85);
 }
+
+.controls button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}

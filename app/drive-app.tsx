@@ -123,6 +123,7 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
   );
   const [statusError, setStatusError] = useState(!driveUrl);
   const [feedStarted, setFeedStarted] = useState(false);
+  const feedStartedRef = useRef(false);
   const [feedSrc, setFeedSrc] = useState("");
   const feedAlt = liveCamUrl
     ? "Live robot camera"
@@ -163,7 +164,7 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
   }, [actionActive]);
 
   const pumpDrive = useCallback(async () => {
-    if (!driveUrl || inFlight.current) return;
+    if (!driveUrl || inFlight.current || !feedStartedRef.current) return;
 
     const cmd = desired.current;
     const moving = isMoving(cmd);
@@ -227,9 +228,9 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
     } catch {
       /* ignore */
     }
-    // Push speed even when idle so the robot updates active scale.
     desired.current = { ...desired.current, speed: value };
-    void pumpDrive();
+    // Only push to the robot once the camera feed is active.
+    if (feedStartedRef.current) void pumpDrive();
   };
 
   useEffect(() => {
@@ -277,7 +278,7 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat) return;
+      if (event.repeat || !feedStartedRef.current) return;
       switch (event.key) {
         case "w":
         case "W":
@@ -366,6 +367,15 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
 
   useEffect(() => {
     const id = window.setInterval(() => {
+      if (!feedStartedRef.current) {
+        desired.current = {
+          fwd: 0,
+          strafe: 0,
+          yaw: 0,
+          speed: driveSpeed.current,
+        };
+        return;
+      }
       desired.current = currentCommand();
       void pumpDrive();
     }, 1000 / DRIVE_HZ);
@@ -376,6 +386,7 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
     action: DriveAction,
     event: ReactPointerEvent<HTMLButtonElement>,
   ) => {
+    if (!feedStartedRef.current) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     pointerHeld.current[action].add(event.pointerId);
@@ -391,6 +402,7 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
   };
 
   const bind = (action: DriveAction) => ({
+    disabled: !feedStarted,
     onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) =>
       onPointerDown(action, e),
     onPointerUp: (e: ReactPointerEvent<HTMLButtonElement>) =>
@@ -407,6 +419,7 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
       setStatusError(true);
       return;
     }
+    feedStartedRef.current = true;
     setFeedStarted(true);
     setFeedSrc(liveCamUrl);
     setStatus("Camera starting…");
