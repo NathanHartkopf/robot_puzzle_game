@@ -18,12 +18,12 @@ type DriveAction =
 
 const DRIVE_HZ = 15;
 const SPEED_KEY = "enigmachina.driveSpeed";
-/** 50% = slowest selectable; 125% = full PWM on the controller. */
+/** 25% = slowest selectable; 125% = full PWM on the controller. */
 const SPEED_OPTIONS: { value: number; label: string }[] = [
+  { value: 0.25, label: "25%" },
   { value: 0.5, label: "50%" },
   { value: 0.75, label: "75%" },
   { value: 1.0, label: "100%" },
-  { value: 1.125, label: "112%" },
   { value: 1.25, label: "125%" },
 ];
 const DEFAULT_SPEED = 1.0;
