@@ -122,7 +122,8 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
     driveUrl ? "Drive: connecting…" : "Drive URL not set",
   );
   const [statusError, setStatusError] = useState(!driveUrl);
-  const [feedSrc, setFeedSrc] = useState(liveCamUrl);
+  const [feedStarted, setFeedStarted] = useState(false);
+  const [feedSrc, setFeedSrc] = useState("");
   const feedAlt = liveCamUrl
     ? "Live robot camera"
     : "Set NEXT_PUBLIC_LIVE_CAM_URL";
@@ -399,8 +400,20 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
       onPointerUp(action, e),
   });
 
+  const startFeed = () => {
+    if (!liveCamUrl) {
+      setStatus("Camera URL not set");
+      setStatusError(true);
+      return;
+    }
+    setFeedStarted(true);
+    setFeedSrc(liveCamUrl);
+    setStatus("Camera starting…");
+    setStatusError(false);
+  };
+
   const onFeedError = () => {
-    if (!liveCamUrl) return;
+    if (!liveCamUrl || !feedStarted) return;
     setStatus("Camera feed error — retrying…");
     setStatusError(true);
     window.setTimeout(() => {
@@ -413,15 +426,26 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
     <div id="app">
       <div className="stage">
         <div className="video-shell" ref={videoShellRef}>
-          {/* MJPEG stream — next/image is not appropriate for continuous feeds */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            className="live-feed"
-            src={feedSrc || undefined}
-            alt={feedAlt}
-            decoding="sync"
-            onError={onFeedError}
-          />
+          {feedStarted && feedSrc ? (
+            /* MJPEG stream — next/image is not appropriate for continuous feeds */
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              className="live-feed"
+              src={feedSrc}
+              alt={feedAlt}
+              decoding="sync"
+              onError={onFeedError}
+            />
+          ) : (
+            <button
+              type="button"
+              className="feed-start"
+              onClick={startFeed}
+              disabled={!liveCamUrl}
+            >
+              Start camera
+            </button>
+          )}
         </div>
       </div>
 
