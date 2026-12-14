@@ -8,18 +8,67 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
-type DriveAction = "forward" | "backward" | "left" | "right";
+type DriveAction =
+  | "forward"
+  | "backward"
+  | "strafeLeft"
+  | "strafeRight"
+  | "rotateLeft"
+  | "rotateRight";
 
 const DRIVE_HZ = 15;
-const DRIVE_SPEED = 0.55;
-const ACTIONS: DriveAction[] = ["forward", "backward", "left", "right"];
+const SPEED_KEY = "enigmachina.driveSpeed";
+/** 50% = slowest selectable; 125% = full PWM on the controller. */
+const SPEED_OPTIONS: { value: number; label: string }[] = [
+  { value: 0.5, label: "50%" },
+  { value: 0.75, label: "75%" },
+  { value: 1.0, label: "100%" },
+  { value: 1.125, label: "112%" },
+  { value: 1.25, label: "125%" },
+];
+const DEFAULT_SPEED = 1.0;
+const ACTIONS: DriveAction[] = [
+  "forward",
+  "backward",
+  "strafeLeft",
+  "strafeRight",
+  "rotateLeft",
+  "rotateRight",
+];
+
+type DriveCmd = { fwd: number; strafe: number; yaw: number; speed: number };
 
 function clamp(v: number, lo: number, hi: number) {
   return Math.min(hi, Math.max(lo, v));
 }
 
-function isMoving(cmd: { left: number; right: number }) {
-  return Math.abs(cmd.left) > 1e-3 || Math.abs(cmd.right) > 1e-3;
+function isMoving(cmd: DriveCmd) {
+  return (
+    Math.abs(cmd.fwd) > 1e-3 ||
+    Math.abs(cmd.strafe) > 1e-3 ||
+    Math.abs(cmd.yaw) > 1e-3
+  );
+}
+
+function cmdsEqual(a: DriveCmd, b: DriveCmd) {
+  return (
+    a.fwd === b.fwd &&
+    a.strafe === b.strafe &&
+    a.yaw === b.yaw &&
+    a.speed === b.speed
+  );
+}
+
+function loadSpeed(): number {
+  try {
+    const raw = localStorage.getItem(SPEED_KEY);
+    if (raw == null) return DEFAULT_SPEED;
+    const n = Number(raw);
+    if (SPEED_OPTIONS.some((o) => o.value === n)) return n;
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_SPEED;
 }
 
 type Props = {
@@ -32,25 +81,43 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
   const pointerHeld = useRef<Record<DriveAction, Set<number>>>({
     forward: new Set(),
     backward: new Set(),
-    left: new Set(),
-    right: new Set(),
+    strafeLeft: new Set(),
+    strafeRight: new Set(),
+    rotateLeft: new Set(),
+    rotateRight: new Set(),
   });
   const keyHeld = useRef<Record<DriveAction, boolean>>({
     forward: false,
     backward: false,
-    left: false,
-    right: false,
+    strafeLeft: false,
+    strafeRight: false,
+    rotateLeft: false,
+    rotateRight: false,
   });
-  const desired = useRef({ left: 0, right: 0 });
-  const lastPosted = useRef({ left: NaN, right: NaN });
+  const desired = useRef<DriveCmd>({
+    fwd: 0,
+    strafe: 0,
+    yaw: 0,
+    speed: DEFAULT_SPEED,
+  });
+  const lastPosted = useRef<DriveCmd>({
+    fwd: NaN,
+    strafe: NaN,
+    yaw: NaN,
+    speed: NaN,
+  });
   const inFlight = useRef(false);
+  const driveSpeed = useRef(DEFAULT_SPEED);
 
   const [active, setActive] = useState<Record<DriveAction, boolean>>({
     forward: false,
     backward: false,
-    left: false,
-    right: false,
+    strafeLeft: false,
+    strafeRight: false,
+    rotateLeft: false,
+    rotateRight: false,
   });
+  const [speed, setSpeed] = useState(DEFAULT_SPEED);
   const [status, setStatus] = useState(
     driveUrl ? "Drive: connecting…" : "Drive URL not set",
   );
@@ -68,21 +135,28 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
     setActive({
       forward: actionActive("forward"),
       backward: actionActive("backward"),
-      left: actionActive("left"),
-      right: actionActive("right"),
+      strafeLeft: actionActive("strafeLeft"),
+      strafeRight: actionActive("strafeRight"),
+      rotateLeft: actionActive("rotateLeft"),
+      rotateRight: actionActive("rotateRight"),
     });
   }, [actionActive]);
 
-  const currentCommand = useCallback(() => {
-    let throttle = 0;
-    let turn = 0;
-    if (actionActive("forward")) throttle += 1;
-    if (actionActive("backward")) throttle -= 1;
-    if (actionActive("right")) turn += 1;
-    if (actionActive("left")) turn -= 1;
+  const currentCommand = useCallback((): DriveCmd => {
+    let fwd = 0;
+    let strafe = 0;
+    let yaw = 0;
+    if (actionActive("forward")) fwd += 1;
+    if (actionActive("backward")) fwd -= 1;
+    if (actionActive("strafeRight")) strafe += 1;
+    if (actionActive("strafeLeft")) strafe -= 1;
+    if (actionActive("rotateRight")) yaw += 1;
+    if (actionActive("rotateLeft")) yaw -= 1;
     return {
-      left: clamp((throttle - turn) * DRIVE_SPEED, -1, 1),
-      right: clamp((throttle + turn) * DRIVE_SPEED, -1, 1),
+      fwd: clamp(fwd, -1, 1),
+      strafe: clamp(strafe, -1, 1),
+      yaw: clamp(yaw, -1, 1),
+      speed: driveSpeed.current,
     };
   }, [actionActive]);
 
@@ -91,22 +165,22 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
 
     const cmd = desired.current;
     const moving = isMoving(cmd);
-    const changed =
-      cmd.left !== lastPosted.current.left ||
-      cmd.right !== lastPosted.current.right;
+    const changed = !cmdsEqual(cmd, lastPosted.current);
     if (!moving && !changed) return;
     if (
       !moving &&
-      lastPosted.current.left === 0 &&
-      lastPosted.current.right === 0
+      lastPosted.current.fwd === 0 &&
+      lastPosted.current.strafe === 0 &&
+      lastPosted.current.yaw === 0 &&
+      lastPosted.current.speed === cmd.speed
     ) {
       return;
     }
 
     inFlight.current = true;
-    lastPosted.current = { left: cmd.left, right: cmd.right };
+    lastPosted.current = { ...cmd };
     try {
-      const body = `V1 ${cmd.left.toFixed(3)} ${cmd.right.toFixed(3)}\n`;
+      const body = `V2 ${cmd.fwd.toFixed(3)} ${cmd.strafe.toFixed(3)} ${cmd.yaw.toFixed(3)} ${cmd.speed.toFixed(3)}\n`;
       const res = await fetch(driveUrl, {
         method: "POST",
         body,
@@ -116,7 +190,7 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
       });
       if (res.ok) {
         setStatus(
-          `Drive L ${cmd.left.toFixed(2)}  R ${cmd.right.toFixed(2)}`,
+          `F ${cmd.fwd.toFixed(2)}  S ${cmd.strafe.toFixed(2)}  Y ${cmd.yaw.toFixed(2)}  ×${Math.round(cmd.speed * 100)}%`,
         );
         setStatusError(false);
       } else {
@@ -130,13 +204,31 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
       inFlight.current = false;
       const needAgain =
         isMoving(desired.current) ||
-        desired.current.left !== lastPosted.current.left ||
-        desired.current.right !== lastPosted.current.right;
+        !cmdsEqual(desired.current, lastPosted.current);
       if (needAgain) {
         void pumpDrive();
       }
     }
   }, [driveUrl]);
+
+  useEffect(() => {
+    const initial = loadSpeed();
+    driveSpeed.current = initial;
+    setSpeed(initial);
+  }, []);
+
+  const onSpeedChange = (value: number) => {
+    driveSpeed.current = value;
+    setSpeed(value);
+    try {
+      localStorage.setItem(SPEED_KEY, String(value));
+    } catch {
+      /* ignore */
+    }
+    // Push speed even when idle so the robot updates active scale.
+    desired.current = { ...desired.current, speed: value };
+    void pumpDrive();
+  };
 
   useEffect(() => {
     if (!liveCamUrl) {
@@ -157,19 +249,21 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
 
       const shell = videoShellRef.current;
       if (!shell) return;
-      const bottom = portrait ? 200 : 120;
-      const availW = window.innerWidth;
-      const availH = Math.max(160, window.innerHeight - bottom);
-      shell.style.width = `${availW}px`;
-      shell.style.height = `${availH}px`;
-      shell.style.setProperty("--video-w", `${availW}px`);
-      shell.style.setProperty("--video-h", `${availH}px`);
+      const bottom = portrait ? 220 : 140;
+      // Full screen width; height follows 16:9, capped by space above controls.
+      const availW = document.documentElement.clientWidth;
+      const maxH = Math.max(160, window.innerHeight - bottom);
+      const fitH = Math.min(maxH, Math.round((availW * 9) / 16));
+      shell.style.width = "100%";
+      shell.style.height = `${fitH}px`;
     };
 
     layout();
     window.addEventListener("resize", layout);
+    window.addEventListener("orientationchange", layout);
     return () => {
       window.removeEventListener("resize", layout);
+      window.removeEventListener("orientationchange", layout);
       document.body.classList.remove("is-portrait");
     };
   }, []);
@@ -196,12 +290,20 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
         case "a":
         case "A":
         case "ArrowLeft":
-          setKeyAction("left", true);
+          setKeyAction("strafeLeft", true);
           break;
         case "d":
         case "D":
         case "ArrowRight":
-          setKeyAction("right", true);
+          setKeyAction("strafeRight", true);
+          break;
+        case "q":
+        case "Q":
+          setKeyAction("rotateLeft", true);
+          break;
+        case "e":
+        case "E":
+          setKeyAction("rotateRight", true);
           break;
         default:
           return;
@@ -224,12 +326,20 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
         case "a":
         case "A":
         case "ArrowLeft":
-          setKeyAction("left", false);
+          setKeyAction("strafeLeft", false);
           break;
         case "d":
         case "D":
         case "ArrowRight":
-          setKeyAction("right", false);
+          setKeyAction("strafeRight", false);
+          break;
+        case "q":
+        case "Q":
+          setKeyAction("rotateLeft", false);
+          break;
+        case "e":
+        case "E":
+          setKeyAction("rotateRight", false);
           break;
       }
     };
@@ -278,6 +388,17 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
     syncActive();
   };
 
+  const bind = (action: DriveAction) => ({
+    onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) =>
+      onPointerDown(action, e),
+    onPointerUp: (e: ReactPointerEvent<HTMLButtonElement>) =>
+      onPointerUp(action, e),
+    onPointerCancel: (e: ReactPointerEvent<HTMLButtonElement>) =>
+      onPointerUp(action, e),
+    onLostPointerCapture: (e: ReactPointerEvent<HTMLButtonElement>) =>
+      onPointerUp(action, e),
+  });
+
   const onFeedError = () => {
     if (!liveCamUrl) return;
     setStatus("Camera feed error — retrying…");
@@ -298,7 +419,7 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
             className="live-feed"
             src={feedSrc || undefined}
             alt={feedAlt}
-            decoding="async"
+            decoding="sync"
             onError={onFeedError}
           />
         </div>
@@ -308,18 +429,41 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
         {status}
       </div>
 
+      <label className="speed-picker">
+        <span className="speed-picker-label">Speed</span>
+        <select
+          value={speed}
+          aria-label="Drive speed"
+          onChange={(e) => onSpeedChange(Number(e.target.value))}
+        >
+          {SPEED_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
       <div
         className="controls"
         onContextMenu={(event) => event.preventDefault()}
       >
         <button
           type="button"
+          className={`ctrl-drive ctrl-rot-left${active.rotateLeft ? " is-active" : ""}`}
+          aria-label="Rotate left"
+          {...bind("rotateLeft")}
+        >
+          <span className="label-full">Rotate Left</span>
+          <span className="label-arrow" aria-hidden="true">
+            ↺
+          </span>
+        </button>
+        <button
+          type="button"
           className={`ctrl-drive ctrl-up${active.forward ? " is-active" : ""}`}
           aria-label="Forward"
-          onPointerDown={(e) => onPointerDown("forward", e)}
-          onPointerUp={(e) => onPointerUp("forward", e)}
-          onPointerCancel={(e) => onPointerUp("forward", e)}
-          onLostPointerCapture={(e) => onPointerUp("forward", e)}
+          {...bind("forward")}
         >
           <span className="label-full">Forward</span>
           <span className="label-arrow" aria-hidden="true">
@@ -328,14 +472,22 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
         </button>
         <button
           type="button"
-          className={`ctrl-drive ctrl-left${active.left ? " is-active" : ""}`}
-          aria-label="Rotate left"
-          onPointerDown={(e) => onPointerDown("left", e)}
-          onPointerUp={(e) => onPointerUp("left", e)}
-          onPointerCancel={(e) => onPointerUp("left", e)}
-          onLostPointerCapture={(e) => onPointerUp("left", e)}
+          className={`ctrl-drive ctrl-rot-right${active.rotateRight ? " is-active" : ""}`}
+          aria-label="Rotate right"
+          {...bind("rotateRight")}
         >
-          <span className="label-full">Rotate Left</span>
+          <span className="label-full">Rotate Right</span>
+          <span className="label-arrow" aria-hidden="true">
+            ↻
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`ctrl-drive ctrl-left${active.strafeLeft ? " is-active" : ""}`}
+          aria-label="Strafe left"
+          {...bind("strafeLeft")}
+        >
+          <span className="label-full">Strafe Left</span>
           <span className="label-arrow" aria-hidden="true">
             ◀
           </span>
@@ -343,14 +495,11 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
         <div className="ctrl-pad" aria-hidden="true" />
         <button
           type="button"
-          className={`ctrl-drive ctrl-right${active.right ? " is-active" : ""}`}
-          aria-label="Rotate right"
-          onPointerDown={(e) => onPointerDown("right", e)}
-          onPointerUp={(e) => onPointerUp("right", e)}
-          onPointerCancel={(e) => onPointerUp("right", e)}
-          onLostPointerCapture={(e) => onPointerUp("right", e)}
+          className={`ctrl-drive ctrl-right${active.strafeRight ? " is-active" : ""}`}
+          aria-label="Strafe right"
+          {...bind("strafeRight")}
         >
-          <span className="label-full">Rotate Right</span>
+          <span className="label-full">Strafe Right</span>
           <span className="label-arrow" aria-hidden="true">
             ▶
           </span>
@@ -359,10 +508,7 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
           type="button"
           className={`ctrl-drive ctrl-down${active.backward ? " is-active" : ""}`}
           aria-label="Backward"
-          onPointerDown={(e) => onPointerDown("backward", e)}
-          onPointerUp={(e) => onPointerUp("backward", e)}
-          onPointerCancel={(e) => onPointerUp("backward", e)}
-          onLostPointerCapture={(e) => onPointerUp("backward", e)}
+          {...bind("backward")}
         >
           <span className="label-full">Backward</span>
           <span className="label-arrow" aria-hidden="true">

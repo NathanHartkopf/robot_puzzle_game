@@ -48,43 +48,27 @@ body,
   flex-direction: column;
   align-items: stretch;
   width: 100%;
+  max-width: 100%;
   z-index: 1;
 }
 
 .video-shell {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
+  width: 100%;
+  max-width: 100%;
   background: #050608;
   overflow: hidden;
 }
 
 .live-feed {
-  position: absolute;
-  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
-  /* Fill the shell edge-to-edge (no pillarbox); crop top/bottom if needed. */
-  object-fit: cover;
+  object-fit: contain;
   object-position: center;
   background: #050608;
-}
-
-/* Camera mounts landscape; in portrait the feed reads 90° CW vs the D-pad.
-   Counter-rotate so robot-forward matches screen-up / Forward button.
-   Box is swapped so after -90° it matches the shell; cover fills width. */
-body.is-portrait .live-feed {
-  inset: auto;
-  left: 50%;
-  top: 50%;
-  width: var(--video-h, 100%);
-  height: var(--video-w, 100%);
-  max-width: none;
-  max-height: none;
-  transform: translate(-50%, -50%) rotate(-90deg);
-  object-fit: cover;
-  object-position: center;
+  transform: scaleX(-1); /* mirror left↔right */
 }
 
 .status-hud {
@@ -108,6 +92,48 @@ body.is-portrait .live-feed {
   color: #ffc8be;
 }
 
+.speed-picker {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  right: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(12, 16, 28, 0.82);
+  color: rgba(244, 246, 251, 0.88);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.speed-picker-label {
+  opacity: 0.75;
+}
+
+.speed-picker select {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(8, 10, 18, 0.95);
+  color: #f4f6fb;
+  border-radius: 6px;
+  padding: 4px 28px 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background-image: linear-gradient(45deg, transparent 50%, #f4f6fb 50%),
+    linear-gradient(135deg, #f4f6fb 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 9px) 50%;
+  background-size:
+    5px 5px,
+    5px 5px;
+  background-repeat: no-repeat;
+}
+
 .controls {
   position: fixed;
   left: 0;
@@ -118,28 +144,38 @@ body.is-portrait .live-feed {
   display: grid;
   z-index: 10;
   touch-action: none;
-}
-
-body:not(.is-portrait) .controls {
-  grid-template-columns: repeat(4, minmax(72px, 1fr));
-  grid-template-areas: "up down left right";
+  grid-template-columns: repeat(3, minmax(72px, 1fr));
+  grid-template-rows: repeat(3, auto);
+  grid-template-areas:
+    "rotL up rotR"
+    "left pad right"
+    ". down .";
   gap: 10px;
 }
 
-body:not(.is-portrait) .ctrl-up {
+.ctrl-rot-left {
+  grid-area: rotL;
+}
+.ctrl-rot-right {
+  grid-area: rotR;
+}
+.ctrl-up {
   grid-area: up;
 }
-body:not(.is-portrait) .ctrl-down {
+.ctrl-down {
   grid-area: down;
 }
-body:not(.is-portrait) .ctrl-left {
+.ctrl-left {
   grid-area: left;
 }
-body:not(.is-portrait) .ctrl-right {
+.ctrl-right {
   grid-area: right;
 }
-body:not(.is-portrait) .ctrl-pad {
-  display: none;
+.ctrl-pad {
+  grid-area: pad;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(255, 255, 255, 0.08);
 }
 
 body:not(.is-portrait) .label-arrow {
@@ -154,30 +190,7 @@ body.is-portrait .controls {
   width: min(280px, calc(100vw - 24px));
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 64px);
-  grid-template-areas:
-    ". up ."
-    "left pad right"
-    ". down .";
   gap: 8px;
-}
-
-body.is-portrait .ctrl-up {
-  grid-area: up;
-}
-body.is-portrait .ctrl-down {
-  grid-area: down;
-}
-body.is-portrait .ctrl-left {
-  grid-area: left;
-}
-body.is-portrait .ctrl-right {
-  grid-area: right;
-}
-body.is-portrait .ctrl-pad {
-  grid-area: pad;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px dashed rgba(255, 255, 255, 0.08);
 }
 
 body.is-portrait .label-full {

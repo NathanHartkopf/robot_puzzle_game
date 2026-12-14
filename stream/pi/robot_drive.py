@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Pi drive server: POST /drive → V1 line on /dev/serial0 → Pro Micro (2× DRV8833).
+"""Pi drive server: POST /drive → V1/V2 line on /dev/serial0 → Pro Micro (2× DRV8833).
 
-Same HTTP API the XIAO Sense exposed on :82:
-  POST /drive   body "V1 <l> <r>" or {"left":..,"right":..}
+HTTP API on :82:
+  POST /drive   body "V1 <l> <r>" | "V2 <fwd> <strafe> <yaw> [speed]"
+                or JSON {left,right} | {fwd,strafe,yaw,speed?}
   GET  /status  JSON status
 """
 from __future__ import annotations
@@ -23,30 +24,89 @@ PORT = int(os.environ.get("DRIVE_PORT", "82"))
 UART = os.environ.get("MOTOR_UART", "/dev/serial0")
 BAUD = int(os.environ.get("MOTOR_BAUD", "115200"))
 V1_RE = re.compile(r"^\s*V1\s+(-?[\d.]+)\s+(-?[\d.]+)")
+V2_RE = re.compile(
+    r"^\s*V2\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)(?:\s+(-?[\d.]+))?"
+)
 
 uart = serial.Serial(UART, BAUD, timeout=0, write_timeout=0.05)
 lock = threading.Lock()
-state = {"left": 0.0, "right": 0.0, "ok": False, "at": 0.0}
+state = {
+    "fwd": 0.0,
+    "strafe": 0.0,
+    "yaw": 0.0,
+    "speed": 1.0,
+    "left": 0.0,
+    "right": 0.0,
+    "ok": False,
+    "at": 0.0,
+}
 
 
-def clamp(v: float) -> float:
-    return max(-1.0, min(1.0, v))
+def clamp(v: float, lo: float = -1.0, hi: float = 1.0) -> float:
+    return max(lo, min(hi, v))
 
 
-def send_drive(left: float, right: float) -> None:
-    left, right = clamp(left), clamp(right)
+def send_line(line: str) -> None:
     with lock:
-        uart.write(f"V1 {left:.3f} {right:.3f}\n".encode())
-        state.update(left=left, right=right, ok=True, at=time.monotonic())
+        uart.write(f"{line}\n".encode())
+        state["ok"] = True
+        state["at"] = time.monotonic()
 
 
-def parse_body(body: str) -> tuple[float, float] | None:
-    m = V1_RE.match(body)
-    if m:
-        return float(m.group(1)), float(m.group(2))
+def send_v1(left: float, right: float) -> None:
+    left, right = clamp(left), clamp(right)
+    send_line(f"V1 {left:.3f} {right:.3f}")
+    state.update(
+        left=left,
+        right=right,
+        fwd=(left + right) * 0.5,
+        strafe=0.0,
+        yaw=(right - left) * 0.5,
+    )
+
+
+def send_v2(
+    fwd: float, strafe: float, yaw: float, speed: float | None = None
+) -> None:
+    fwd, strafe, yaw = clamp(fwd), clamp(strafe), clamp(yaw)
+    if speed is None:
+        speed = state["speed"]
+    speed = clamp(speed, 0.0, 1.25)
+    send_line(f"V2 {fwd:.3f} {strafe:.3f} {yaw:.3f} {speed:.3f}")
+    state.update(
+        fwd=fwd,
+        strafe=strafe,
+        yaw=yaw,
+        speed=speed,
+        left=fwd - yaw,
+        right=fwd + yaw,
+    )
+
+
+def parse_body(body: str) -> tuple[str, tuple] | None:
+    m2 = V2_RE.match(body)
+    if m2:
+        speed = float(m2.group(4)) if m2.group(4) is not None else None
+        return "v2", (
+            float(m2.group(1)),
+            float(m2.group(2)),
+            float(m2.group(3)),
+            speed,
+        )
+    m1 = V1_RE.match(body)
+    if m1:
+        return "v1", (float(m1.group(1)), float(m1.group(2)))
     try:
         data = json.loads(body)
-        return float(data["left"]), float(data["right"])
+        if "fwd" in data or "strafe" in data or "yaw" in data or "speed" in data:
+            speed = data.get("speed")
+            return "v2", (
+                float(data.get("fwd", 0)),
+                float(data.get("strafe", 0)),
+                float(data.get("yaw", 0)),
+                float(speed) if speed is not None else None,
+            )
+        return "v1", (float(data["left"]), float(data["right"]))
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -93,8 +153,16 @@ class Handler(BaseHTTPRequestHandler):
             "host": socket.gethostname(),
             "stream": "rtsp://:8554/cam",
             "motor_uart": UART,
-            "drive": {"ok": state["ok"], "left": state["left"],
-                      "right": state["right"], "age_ms": age},
+            "drive": {
+                "ok": state["ok"],
+                "fwd": state["fwd"],
+                "strafe": state["strafe"],
+                "yaw": state["yaw"],
+                "speed": state["speed"],
+                "left": state["left"],
+                "right": state["right"],
+                "age_ms": age,
+            },
         })
 
     def do_POST(self) -> None:  # noqa: N802
@@ -107,10 +175,25 @@ class Handler(BaseHTTPRequestHandler):
             return
         parsed = parse_body(self.rfile.read(length).decode(errors="replace"))
         if parsed is None:
-            self._json(400, {"ok": False, "error": "expected V1 <l> <r> or JSON"})
+            self._json(
+                400,
+                {"ok": False, "error": "expected V1/V2 or JSON"},
+            )
             return
-        send_drive(*parsed)
-        self._json(200, {"ok": True, "left": state["left"], "right": state["right"]})
+        kind, vals = parsed
+        if kind == "v2":
+            send_v2(*vals)
+        else:
+            send_v1(*vals)
+        self._json(200, {
+            "ok": True,
+            "fwd": state["fwd"],
+            "strafe": state["strafe"],
+            "yaw": state["yaw"],
+            "speed": state["speed"],
+            "left": state["left"],
+            "right": state["right"],
+        })
 
 
 def main() -> None:
@@ -118,13 +201,13 @@ def main() -> None:
     httpd.daemon_threads = True
 
     def stop(*_args) -> None:
-        send_drive(0.0, 0.0)
+        send_v2(0.0, 0.0, 0.0)
         threading.Thread(target=httpd.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     print(f"drive :{PORT} → {UART} @ {BAUD}", flush=True)
-    send_drive(0.0, 0.0)
+    send_v2(0.0, 0.0, 0.0)
     httpd.serve_forever()
     uart.close()
     sys.exit(0)

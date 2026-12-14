@@ -57,13 +57,15 @@ webrtc:
 ffmpeg:
   bin: ffmpeg
   # Default go2rtc mjpeg has no -q:v → tiny/blocky JPEGs at 1080p.
-  mjpeg: "-c:v mjpeg -q:v 2 -pix_fmt:v yuvj420p"
+  mjpeg: "-c:v mjpeg -q:v 5 -pix_fmt:v yuvj420p"
 
 streams:
   {name}:
     - "{yq(src)}#backchannel=0"
-    # Web: 720p / 15fps / high JPEG quality (Twitch keeps native 1080p H.264).
-    - "ffmpeg:{name}#video=mjpeg#width=1280#height=720#raw=-q:v 2 -r 15"
+    # Web MJPEG: prefer low delay over max quality. Twitch still uses native
+    # 1080p30 H.264 from the same RTSP source (no re-encode).
+    # 540p25 + q:v5 encodes faster on the Mac than 720p15 q:v2 (was ~67ms/frame).
+    - "ffmpeg:{name}#video=mjpeg#width=960#height=540#raw=-q:v 5 -r 25"
 """
 )
 go_url = f"http://127.0.0.1:1984/api/stream.mjpeg?src={name}"
