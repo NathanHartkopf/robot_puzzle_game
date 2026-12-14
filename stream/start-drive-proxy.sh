@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proxy robot Pi /drive+/status on Mac:8091 for nginx (robot-cam.nathanh.app/robot/).
+# Proxy robot Pi /drive+/status on Mac:8091 for nginx (robot-cam.nathanh.app → cam.enigmachina.app).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,12 +1,12 @@
-# Robot Puzzle — live drive
+# Enigmachina — live drive
 
-Browser UI: live robot cam (Pi Zero 2 W + Arducam IMX290) + on-screen / keyboard drive controls. Commands go to the Pi `POST /drive` server → UART → Pro Micro → DRV8833s.
+Next.js browser UI: live robot cam (Pi Zero 2 W + Arducam IMX290) + on-screen / keyboard drive controls. Commands go to the Pi `POST /drive` server → UART → Pro Micro → DRV8833s.
 
 ## Controls
 
 - **Forward / Backward / Rotate** — on-screen pad or `W` `A` `S` `D` / arrows
-- Live camera: `VITE_LIVE_CAM_URL` (e.g. `https://robot-cam.nathanh.app/api/stream.mjpeg?src=…`)
-- Motors: `VITE_ROBOT_DRIVE_URL` → **`https://robot-cam.nathanh.app/robot/drive`**
+- Live camera: `NEXT_PUBLIC_LIVE_CAM_URL` (e.g. `https://robot-cam.nathanh.app/api/stream.mjpeg?src=…` until VPC cutover)
+- Motors: `NEXT_PUBLIC_ROBOT_DRIVE_URL` → **`https://robot-cam.nathanh.app/robot/drive`** (planned: `https://cam.enigmachina.app/robot/drive`)
 
 On the Mac, leave running:
 
@@ -15,11 +15,15 @@ On the Mac, leave running:
 ./stream/start-go2rtc.sh        # camera fan-out
 ```
 
+## Infra (planned)
+
+Edge assets today live under **nathanh.app** (`robot-cam`, Headscale `ts`). Terraform under [`infra/`](infra/) provisions a dedicated DigitalOcean **micro-tier VPC** for Enigmachina so those services can cut over cleanly. See [`infra/README.md`](infra/README.md).
+
 ## Develop
 
 ```bash
 cp .env.example .env.local
-# set VITE_LIVE_CAM_URL and VITE_ROBOT_DRIVE_URL
+# set NEXT_PUBLIC_LIVE_CAM_URL and NEXT_PUBLIC_ROBOT_DRIVE_URL
 npm install
 npm run dev
 ```
@@ -29,3 +33,5 @@ npm run dev
 ```bash
 npm run build
 ```
+
+Deployed on **Vercel** (App Router). Set the same `NEXT_PUBLIC_*` vars in the Vercel project.

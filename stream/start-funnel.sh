@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Public HTTPS for unknown Vercel players.
 #
-# Preferred (Headscale): stable reverse proxy already on nathanh.app —
+# Preferred (Headscale): stable reverse proxy on nathanh.app (migration → Enigmachina VPC) —
 #   https://robot-cam.nathanh.app  →  Mac go2rtc (100.64.0.1:1984)
+#   planned: https://cam.enigmachina.app (infra/)
 # This script only refreshes local/Vercel env to that URL.
 #
 # Tailscale Funnel is NOT available on Headscale control servers.
