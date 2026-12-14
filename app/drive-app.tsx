@@ -151,8 +151,9 @@ export function DriveApp({ liveCamUrl, driveUrl }: Props) {
     if (actionActive("backward")) fwd -= 1;
     if (actionActive("strafeRight")) strafe += 1;
     if (actionActive("strafeLeft")) strafe -= 1;
-    if (actionActive("rotateRight")) yaw += 1;
-    if (actionActive("rotateLeft")) yaw -= 1;
+    // Signs flipped so on-screen Rotate Left/Right match robot yaw.
+    if (actionActive("rotateRight")) yaw -= 1;
+    if (actionActive("rotateLeft")) yaw += 1;
     return {
       fwd: clamp(fwd, -1, 1),
       strafe: clamp(strafe, -1, 1),
